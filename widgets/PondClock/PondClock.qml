@@ -1,0 +1,1075 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Yasb
+import Yasb.Bar
+import Yasb.Common
+import Yasb.Themes
+import "../PondShared"
+
+Item {
+    id: pondClock
+
+    component Settings: QtObject {
+        required property Theme theme
+
+        property bool hour24: false
+        property bool showBatteryStrip: true
+        property bool showBatteryFallback: true
+        property int lowBatteryThreshold: 20
+        property int batteryUpdateInterval: 5000
+        property int popupGap: 10
+        property int popupOpenDuration: theme.popup.openDuration
+        property int popupCloseDuration: theme.popup.closeDuration
+    }
+
+    required property BarBase bar
+    readonly property Theme theme: bar.theme
+    readonly property Settings settings: Settings {
+        theme: pondClock.theme
+    }
+    readonly property PondStyle style: PondStyle {
+        theme: pondClock.theme
+        overrideName: ("activePondTheme" in pondClock.bar) ? pondClock.bar.activePondTheme : ""
+    }
+
+    readonly property real cardWidth: ("cardWidth" in bar) ? bar.cardWidth : style.cardExpandedWidth
+    readonly property real collapseProgress: ("collapseProgress" in bar) ? bar.collapseProgress : 0
+    readonly property real widthProgress: style.collapseWidth(collapseProgress)
+    readonly property real heightProgress: style.collapseHeight(collapseProgress)
+    readonly property bool collapsed: collapseProgress >= 0.56
+
+    property date nowTime: new Date()
+
+    // Battery state
+    readonly property var batInfo: batteryMonitor.data
+    readonly property bool hasRealBattery: batteryMonitor.available
+    readonly property bool showBattery: settings.showBatteryStrip && (hasRealBattery || settings.showBatteryFallback)
+    readonly property int batPercent: hasRealBattery ? Math.max(0, Math.min(100, Math.round(batInfo.percent))) : 100
+    readonly property bool batCharging: hasRealBattery ? !!batInfo.charging : false
+    readonly property bool batPlugged: hasRealBattery ? (!!batInfo.charging || !!batInfo.pluggedIn) : true
+    readonly property bool batLow: hasRealBattery && !batPlugged && batPercent <= settings.lowBatteryThreshold
+    readonly property color batColor: batPlugged ? style.chargeGreen : batLow ? "#EF5350" : style.sidebarForeground
+
+    readonly property string timeDigits: {
+        if (settings.hour24)
+            return Qt.formatTime(nowTime, "HH:mm")
+        let h = nowTime.getHours() % 12
+        if (h === 0)
+            h = 12
+        const m = String(nowTime.getMinutes()).padStart(2, "0")
+        return `${h}:${m}`
+    }
+    readonly property string timePeriod: Qt.formatTime(nowTime, "AP")
+
+    function nextTickMs(): int {
+        const d = new Date()
+        return 60000 - d.getSeconds() * 1000 - d.getMilliseconds()
+    }
+
+    function refreshClock() {
+        nowTime = new Date()
+        tickTimer.interval = nextTickMs()
+        tickTimer.restart()
+    }
+
+    function durationText(info: var): string {
+        if (!hasRealBattery)
+            return "AC Power"
+        if (info.timeUnlimited)
+            return "Plugged in"
+        if (info.timeUnknown)
+            return batCharging ? "Charging" : ""
+        const text = info.timeNatural || info.timeText || ""
+        if (!text)
+            return ""
+        return batCharging ? `${text} to full` : `${text} left`
+    }
+
+    function placePopupItem(pop: BackdropPopup, targetY: real) {
+        const start = mapToGlobal(0, 0)
+        const screen = pondClock.Screen
+        const margin = 10
+        const px = bar.edge === "right"
+            ? start.x - pop.width - settings.popupGap
+            : start.x + cardWidth + settings.popupGap
+        let py = start.y + targetY
+        py = Math.max(screen.virtualY + margin, Math.min(py, screen.virtualY + screen.desktopAvailableHeight - pop.height - margin))
+        pop.x = Math.round(Math.max(screen.virtualX + margin, Math.min(px, screen.virtualX + screen.width - pop.width - margin)))
+        pop.y = Math.round(py)
+    }
+
+    function toggleCalendar() {
+        batteryPopup.close()
+        if (calendarPopup.visible) {
+            calendarPopup.close()
+            if ("activePopup" in bar && bar.activePopup === "calendar")
+                bar.activePopup = ""
+            return
+        }
+        const d = new Date()
+        calendarPopup.today = d
+        calendarPopup.month = d.getMonth()
+        calendarPopup.year = d.getFullYear()
+        if ("activePopup" in bar)
+            bar.activePopup = "calendar"
+        placePopupItem(calendarPopup, 0)
+        calendarPopup.open()
+    }
+
+    function toggleBattery() {
+        calendarPopup.close()
+        if (batteryPopup.visible) {
+            batteryPopup.close()
+            if ("activePopup" in bar && bar.activePopup === "battery")
+                bar.activePopup = ""
+            return
+        }
+        batteryMonitor.refresh()
+        PowerModes.refresh()
+        if (!PowerPlans.loading)
+            PowerPlans.refresh()
+        if ("activePopup" in bar)
+            bar.activePopup = "battery"
+        placePopupItem(batteryPopup, 0)
+        batteryPopup.open()
+    }
+
+    readonly property real targetHeight: style.lerp(
+        showBattery ? (batLow ? 115 : 75) : 58,
+        showBattery ? 155 : 113,
+        heightProgress
+    )
+
+    implicitWidth: cardWidth
+    implicitHeight: targetHeight
+    width: implicitWidth
+    height: targetHeight
+
+    Component.onCompleted: refreshClock()
+    Component.onDestruction: {
+        calendarPopup.hide()
+        batteryPopup.hide()
+    }
+
+    BatteryMonitor {
+        id: batteryMonitor
+        updateInterval: pondClock.settings.batteryUpdateInterval
+    }
+
+    Timer {
+        id: tickTimer
+        onTriggered: pondClock.refreshClock()
+    }
+
+    Connections {
+        target: pondClock.bar
+        ignoreUnknownSignals: true
+        function onActivePopupChanged() {
+            if ("activePopup" in pondClock.bar) {
+                if (pondClock.bar.activePopup !== "calendar" && calendarPopup.visible)
+                    calendarPopup.close()
+                if (pondClock.bar.activePopup !== "battery" && batteryPopup.visible)
+                    batteryPopup.close()
+            }
+        }
+        function onHotkeyToggleRequested(actionId) {
+            if (actionId === "clock")
+                pondClock.toggleCalendar()
+            else if (actionId === "battery")
+                pondClock.toggleBattery()
+        }
+    }
+
+    Connections {
+        target: pondClock.Window.window
+        function onVisibleChanged() {
+            if (!pondClock.Window.window?.visible) {
+                calendarPopup.hide()
+                batteryPopup.hide()
+            }
+        }
+    }
+
+    PondCard {
+        id: card
+
+        x: 0
+        y: 0
+        width: pondClock.cardWidth
+        height: parent.height
+        style: pondClock.style
+        radius: pondClock.style.translucent ? pondClock.style.lerp(12, pondClock.style.cardRadius, pondClock.widthProgress) : pondClock.style.cardRadius
+        interactiveHover: !pondClock.showBattery
+
+        // Expanded layout (156px)
+        Item {
+            width: pondClock.style.cardExpandedWidth
+            height: parent.height
+            opacity: pondClock.collapseProgress < 0.56 ? 1 : 0
+            visible: opacity > 0.001
+
+            // Time hover pill
+            Rectangle {
+                x: 4
+                y: 4
+                width: 148
+                height: 50
+                topLeftRadius: 8
+                topRightRadius: 8
+                bottomLeftRadius: 2
+                bottomRightRadius: 2
+                color: Qt.rgba(1, 1, 1, 0.08)
+                visible: pondClock.showBattery
+                opacity: timeMouse.containsMouse ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+            }
+
+            Text {
+                id: timeLabel
+                x: 12
+                y: 8
+                width: pondClock.settings.hour24 ? 90 : Math.max(40, 100 - x - Math.ceil(periodLabel.implicitWidth) - 3)
+                height: 42
+                text: pondClock.timeDigits
+                color: pondClock.style.sidebarForeground
+                font.family: pondClock.style.bodyFontFamily
+                font.weight: Font.Light
+                font.pixelSize: 36
+                minimumPixelSize: 22
+                fontSizeMode: Text.HorizontalFit
+                font.letterSpacing: -1.1
+                verticalAlignment: Text.AlignVCenter
+            }
+
+            Text {
+                id: periodLabel
+                x: Math.min(100 - Math.ceil(implicitWidth), timeLabel.x + Math.ceil(timeLabel.paintedWidth) + 3)
+                y: 30
+                visible: !pondClock.settings.hour24
+                text: pondClock.timePeriod
+                color: pondClock.style.sidebarForeground
+                opacity: 0.7
+                font.family: pondClock.style.bodyFontFamily
+                font.weight: Font.Medium
+                font.pixelSize: 11
+            }
+
+            // Rounded Date Chip ("Sun 25")
+            Rectangle {
+                x: 104
+                y: 9
+                width: 40
+                height: 40
+                radius: 6
+                color: "transparent"
+                border.width: 1
+                border.color: pondClock.style.clockChipBorder
+                antialiasing: true
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 0
+
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: Qt.formatDateTime(pondClock.nowTime, "ddd")
+                        color: pondClock.style.sidebarForeground
+                        font.family: pondClock.style.bodyFontFamily
+                        font.weight: Font.Normal
+                        font.pixelSize: 13
+                    }
+
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: String(pondClock.nowTime.getDate())
+                        color: pondClock.style.sidebarForeground
+                        font.family: pondClock.style.bodyFontFamily
+                        font.weight: Font.Normal
+                        font.pixelSize: 13
+                    }
+                }
+            }
+
+            MouseArea {
+                id: timeMouse
+                x: 4
+                y: 4
+                width: 148
+                height: 50
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onClicked: mouse => {
+                    if (mouse.button === Qt.RightButton)
+                        pondClock.settings.hour24 = !pondClock.settings.hour24
+                    else
+                        pondClock.toggleCalendar()
+                }
+            }
+
+            // Battery hover area
+            Rectangle {
+                x: 4
+                y: 54
+                width: 148
+                height: batteryMouse.height
+                topLeftRadius: 2
+                topRightRadius: 2
+                bottomLeftRadius: 8
+                bottomRightRadius: 8
+                color: pondClock.batLow ? Qt.alpha(pondClock.style.lowAmber, 0.08) : Qt.rgba(1, 1, 1, 0.08)
+                visible: pondClock.showBattery && batteryMouse.containsMouse
+            }
+
+            // Battery track
+            Rectangle {
+                x: 12
+                y: 61
+                width: 132
+                height: 2
+                radius: 1
+                visible: pondClock.showBattery
+                color: pondClock.batLow ? pondClock.style.lowAmber : pondClock.style.sidebarForeground
+                opacity: 0.2
+            }
+
+            // Battery fill
+            Rectangle {
+                id: batFill
+                x: 12
+                y: 61
+                width: 132 * pondClock.batPercent / 100
+                height: 2
+                radius: 1
+                visible: pondClock.showBattery
+                color: pondClock.batColor
+                opacity: pondClock.batLow || pondClock.batCharging || batteryMouse.containsMouse ? 1 : 0.7
+            }
+
+            // Hover % pill on battery bar
+            Rectangle {
+                x: Math.max(12, Math.min(144 - width, batFill.x + batFill.width - width))
+                y: 56
+                width: badgeLabel.implicitWidth + 8
+                height: 13
+                radius: height / 2
+                color: pondClock.batColor
+                visible: pondClock.showBattery && batteryMouse.containsMouse
+
+                Text {
+                    id: badgeLabel
+                    anchors.centerIn: parent
+                    text: pondClock.hasRealBattery ? `${pondClock.batPercent}%` : "AC"
+                    color: "#1D1D1D"
+                    font.family: pondClock.style.bodyFontFamily
+                    font.weight: Font.Bold
+                    font.pixelSize: 10
+                }
+            }
+
+            // Low battery banner
+            Rectangle {
+                x: 12
+                y: 71
+                width: 132
+                height: 32
+                radius: 4
+                visible: pondClock.showBattery && pondClock.batLow
+                color: Qt.alpha(pondClock.style.lowAmber, 0.10)
+
+                Text {
+                    anchors.centerIn: parent
+                    text: `Battery at ${pondClock.batPercent}%`
+                    color: pondClock.style.lowAmber
+                    font.family: pondClock.style.bodyFontFamily
+                    font.weight: Font.Medium
+                    font.pixelSize: 13
+                }
+            }
+
+            MouseArea {
+                id: batteryMouse
+                x: 4
+                y: 54
+                width: 148
+                height: pondClock.batLow ? 57 : 17
+                visible: pondClock.showBattery
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: pondClock.toggleBattery()
+            }
+        }
+
+        // Collapsed compact vertical clock (48px)
+        Item {
+            width: pondClock.style.cardCollapsedWidth
+            height: parent.height
+            visible: pondClock.collapseProgress >= 0.56
+
+            Column {
+                x: 0
+                y: 12
+                width: parent.width
+                spacing: 0
+
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: Qt.formatTime(pondClock.nowTime, pondClock.settings.hour24 ? "HH" : "hh AP").split(" ")[0]
+                    color: pondClock.style.sidebarForeground
+                    font.family: pondClock.style.monoFontFamily
+                    font.pixelSize: 13
+                }
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: Qt.formatTime(pondClock.nowTime, "mm")
+                    color: pondClock.style.sidebarForeground
+                    font.family: pondClock.style.monoFontFamily
+                    font.pixelSize: 13
+                }
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    visible: !pondClock.settings.hour24
+                    text: pondClock.timePeriod
+                    color: pondClock.style.sidebarForeground
+                    opacity: 0.3
+                    font.family: pondClock.style.monoFontFamily
+                    font.pixelSize: 13
+                }
+            }
+
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 63
+                width: 16
+                height: 1
+                color: pondClock.style.sidebarDivider
+            }
+
+            Column {
+                x: 0
+                y: 72
+                width: parent.width
+                spacing: 0
+
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: Qt.formatDateTime(pondClock.nowTime, "ddd").slice(0, 2).toUpperCase()
+                    color: pondClock.style.sidebarForeground
+                    opacity: 0.5
+                    font.family: pondClock.style.monoFontFamily
+                    font.pixelSize: 13
+                }
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: Qt.formatDate(pondClock.nowTime, "dd")
+                    color: pondClock.style.sidebarForeground
+                    font.family: pondClock.style.monoFontFamily
+                    font.pixelSize: 13
+                }
+            }
+
+            MouseArea {
+                x: 0
+                y: 0
+                width: parent.width
+                height: 110
+                cursorShape: Qt.PointingHandCursor
+                onClicked: pondClock.toggleCalendar()
+            }
+
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 110
+                width: 16
+                height: 1
+                visible: pondClock.showBattery
+                color: pondClock.style.sidebarDivider
+            }
+
+            // Compact battery icon button
+            Rectangle {
+                x: 8
+                y: 115
+                width: 32
+                height: 32
+                radius: 8
+                visible: pondClock.showBattery
+                color: pondClock.batLow ? Qt.alpha(pondClock.style.lowAmber, 0.12)
+                    : compactBatMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+
+                Item {
+                    anchors.centerIn: parent
+                    width: 16
+                    height: 16
+
+                    Image {
+                        anchors.fill: parent
+                        source: Qt.resolvedUrl("../PondShared/assets/battery/outline.svg")
+                        sourceSize: Qt.size(32, 32)
+                    }
+                    Rectangle {
+                        x: 6
+                        width: 4
+                        height: Math.round(9 * pondClock.batPercent / 100)
+                        y: 13 - height
+                        color: pondClock.batColor
+                    }
+                    Image {
+                        x: 13
+                        y: 1
+                        width: 5
+                        height: 10
+                        visible: pondClock.batCharging
+                        source: Qt.resolvedUrl("../PondShared/assets/battery/bolt.svg")
+                        sourceSize: Qt.size(10, 20)
+                    }
+                }
+
+                MouseArea {
+                    id: compactBatMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: pondClock.toggleBattery()
+                }
+            }
+        }
+    }
+
+    // Calendar Flyout
+    BackdropPopup {
+        id: calendarPopup
+
+        property real reveal: 0
+        property date today: new Date()
+        property int month: today.getMonth()
+        property int year: today.getFullYear()
+
+        function showMonth(offset: int) {
+            const d = new Date(year, month + offset, 1)
+            month = d.getMonth()
+            year = d.getFullYear()
+        }
+
+        function goToday() {
+            const d = new Date()
+            today = d
+            month = d.getMonth()
+            year = d.getFullYear()
+        }
+
+        function isToday(date: date): bool {
+            return date.getFullYear() === today.getFullYear()
+                && date.getMonth() === today.getMonth()
+                && date.getDate() === today.getDate()
+        }
+
+        readonly property bool isCurrentMonth: year === today.getFullYear() && month === today.getMonth()
+        readonly property var calDays: {
+            const offset = (new Date(year, month, 1, 12).getDay() + 6) % 7
+            const list = []
+            for (let i = 0; i < 42; i++)
+                list.push(new Date(year, month, i - offset + 1, 12))
+            return list
+        }
+        readonly property int weekRow: {
+            if (!isCurrentMonth)
+                return -1
+            const idx = calDays.findIndex(d => isToday(d))
+            return idx < 0 ? -1 : Math.floor(idx / 7)
+        }
+        readonly property real cellWidth: (264 - 20 - 12) / 7
+        readonly property real cellHeight: 36
+        readonly property real rowPitch: cellHeight + 2
+
+        title: "Calendar"
+        width: 264
+        height: 76 + 6 * rowPitch - 2 + 10
+        anchor: pondClock
+        font: pondClock.theme.popup.font
+        theme: pondClock.theme
+        backdropItem: calSurface
+        enter: NumberAnimation { target: calendarPopup; property: "reveal"; to: 1; duration: pondClock.settings.popupOpenDuration; easing.type: Easing.OutCubic }
+        exit: NumberAnimation { target: calendarPopup; property: "reveal"; to: 0; duration: pondClock.settings.popupCloseDuration; easing.type: Easing.InCubic }
+        onVisibleChanged: {
+            if (!visible) {
+                reveal = 0
+                if ("activePopup" in pondClock.bar && pondClock.bar.activePopup === "calendar")
+                    pondClock.bar.activePopup = ""
+            }
+        }
+
+        PondPanelSurface {
+            id: calSurface
+
+            anchors.fill: parent
+            style: pondClock.style
+            useCalendarGradient: true
+            opacity: calendarPopup.reveal
+            scale: 0.90 + calendarPopup.reveal * 0.10
+            transformOrigin: Item.TopLeft
+
+            Text {
+                x: 18
+                y: 16
+                text: `${Qt.locale("en_US").standaloneMonthName(calendarPopup.month, Locale.LongFormat)}, ${calendarPopup.year}`
+                color: pondClock.style.text
+                font.family: pondClock.style.bodyFontFamily
+                font.weight: Font.Medium
+                font.pixelSize: 13
+            }
+
+            // Return to today
+            Item {
+                x: parent.width - 84
+                y: 13
+                width: 24
+                height: 24
+                visible: !calendarPopup.isCurrentMonth
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 4
+                    color: Qt.rgba(1, 1, 1, retHover.hovered ? 0.15 : 0)
+                }
+
+                Image {
+                    anchors.centerIn: parent
+                    width: 14
+                    height: 14
+                    source: Qt.resolvedUrl("../PondShared/assets/navigation/return.svg")
+                    sourceSize: Qt.size(28, 28)
+                    opacity: 1
+                }
+
+                HoverHandler { id: retHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: calendarPopup.goToday() }
+            }
+
+            // Previous / Next month chevrons
+            Repeater {
+                model: [
+                    { offset: -1, xOff: 60, icon: "chevron-up.svg" },
+                    { offset: 1, xOff: 36, icon: "chevron-down.svg" }
+                ]
+                delegate: Item {
+                    id: navBtn
+                    required property var modelData
+                    x: calSurface.width - modelData.xOff
+                    y: 13
+                    width: 24
+                    height: 24
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 4
+                        color: Qt.rgba(1, 1, 1, navHover.hovered ? 0.15 : 0)
+                    }
+
+                    Image {
+                        anchors.centerIn: parent
+                        width: 24
+                        height: 24
+                        source: Qt.resolvedUrl(`../PondShared/assets/navigation/${navBtn.modelData.icon}`)
+                        sourceSize: Qt.size(48, 48)
+                        opacity: 1
+                    }
+
+                    HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: calendarPopup.showMonth(navBtn.modelData.offset) }
+                }
+            }
+
+            // Weekday headers (Mo..Su)
+            Repeater {
+                model: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+                delegate: Text {
+                    required property int index
+                    required property string modelData
+                    x: 10 + index * (calendarPopup.cellWidth + 2)
+                    y: 48
+                    width: calendarPopup.cellWidth
+                    text: modelData
+                    horizontalAlignment: Text.AlignHCenter
+                    color: pondClock.style.text
+                    opacity: 0.5
+                    font.family: pondClock.style.bodyFontFamily
+                    font.pixelSize: 13
+                }
+            }
+
+            // Active week row highlight pill
+            Rectangle {
+                x: 10
+                y: 76 + calendarPopup.weekRow * calendarPopup.rowPitch
+                width: parent.width - 20
+                height: calendarPopup.cellHeight
+                radius: 8
+                color: pondClock.style.weekFill
+                visible: calendarPopup.weekRow >= 0
+            }
+
+            // Calendar cells
+            Repeater {
+                model: calendarPopup.calDays
+                delegate: Rectangle {
+                    id: dayCell
+                    required property int index
+                    required property date modelData
+                    readonly property bool isCurrDay: calendarPopup.isToday(modelData) && calendarPopup.isCurrentMonth
+                    readonly property bool inMonth: modelData.getFullYear() === calendarPopup.year && modelData.getMonth() === calendarPopup.month
+
+                    x: 10 + (index % 7) * (calendarPopup.cellWidth + 2)
+                    y: 76 + Math.floor(index / 7) * calendarPopup.rowPitch
+                    width: calendarPopup.cellWidth
+                    height: calendarPopup.cellHeight
+                    radius: 8
+                    color: isCurrDay ? pondClock.style.todayFill : "transparent"
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 8
+                        color: Qt.rgba(1, 1, 1, 0.15)
+                        opacity: !dayCell.isCurrDay && dayArea.containsMouse ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    }
+
+                    MouseArea {
+                        id: dayArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        acceptedButtons: Qt.NoButton
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: dayCell.modelData.getDate()
+                        color: dayCell.isCurrDay ? "#643957" : pondClock.style.text
+                        opacity: dayCell.inMonth ? 1 : 0.30
+                        font.family: pondClock.style.bodyFontFamily
+                        font.weight: Font.Normal
+                        font.pixelSize: 13
+                    }
+                }
+            }
+        }
+    }
+
+    // PondOS Battery & Power Profile Flyout (matching pond-interface shell/battery/Card.qml)
+    BackdropPopup {
+        id: batteryPopup
+
+        property real reveal: 0
+        property string hoveredProfile: ""
+
+        readonly property string powerSource: pondClock.batPlugged ? "ac" : "dc"
+        readonly property string activePlanName: PowerPlans.plans.find(p => p.id === PowerPlans.activeId)?.name ?? ""
+        readonly property string activeModeId: {
+            if (PowerModes.supported)
+                return pondClock.batPlugged ? PowerModes.acModeId : PowerModes.dcModeId
+            const n = activePlanName.toLowerCase()
+            if (n.includes("quiet") || n.includes("saver") || n.includes("eff"))
+                return "efficiency"
+            if (n.includes("high") || n.includes("perf"))
+                return "performance"
+            return "balanced"
+        }
+
+        readonly property var profiles: [
+            { id: "efficiency", name: "Eco", icon: "eco", accent: "#CBE25B" },
+            { id: "balanced", name: "Balanced", icon: "balanced", accent: "#D1C9FF" },
+            { id: "performance", name: "Performance", icon: "performance", accent: "#FFE51D" }
+        ]
+
+        readonly property string selectedProfileName: {
+            const p = profiles.find(item => item.id === activeModeId)
+            return p ? p.name : "Balanced"
+        }
+
+        function findPlanForProfile(id: string): var {
+            const plans = PowerPlans.plans
+            if (!plans || plans.length === 0)
+                return null
+            if (id === "efficiency") {
+                return plans.find(p => {
+                    const n = p.name.toLowerCase()
+                    return n.includes("quiet") || n.includes("saver") || n.includes("eff")
+                }) ?? null
+            }
+            if (id === "performance") {
+                return plans.find(p => {
+                    const n = p.name.toLowerCase()
+                    return n.includes("perf") || n.includes("high")
+                }) ?? null
+            }
+            return plans.find(p => p.name.trim().toLowerCase() === "balanced")
+                ?? plans.find(p => p.name.toLowerCase().includes("balance"))
+                ?? null
+        }
+
+        function selectProfile(id: string) {
+            const target = findPlanForProfile(id)
+            if (id === "balanced") {
+                if (target && PowerPlans.activeId !== target.id) {
+                    PowerPlans.selectPlan(target.id)
+                    syncBatBalancedTimer.restart()
+                } else if (PowerModes.supported) {
+                    PowerModes.setMode("balanced", powerSource)
+                }
+                return
+            }
+            if (target) {
+                if (PowerPlans.activeId !== target.id)
+                    PowerPlans.selectPlan(target.id)
+                return
+            }
+            if (PowerModes.supported)
+                PowerModes.setMode(id, powerSource)
+        }
+
+        Timer {
+            id: syncBatBalancedTimer
+            interval: 220
+            onTriggered: {
+                PowerModes.refresh()
+                if (PowerModes.supported)
+                    PowerModes.setMode("balanced", batteryPopup.powerSource)
+            }
+        }
+
+        Connections {
+            target: PowerPlans
+            function onActiveIdChanged() {
+                PowerModes.refresh()
+            }
+        }
+
+        title: "Battery"
+        width: 280
+        height: 217
+        anchor: pondClock
+        font: pondClock.theme.popup.font
+        theme: pondClock.theme
+        backdropItem: batSurface
+        enter: NumberAnimation { target: batteryPopup; property: "reveal"; to: 1; duration: pondClock.settings.popupOpenDuration; easing.type: Easing.OutCubic }
+        exit: NumberAnimation { target: batteryPopup; property: "reveal"; to: 0; duration: pondClock.settings.popupCloseDuration; easing.type: Easing.InCubic }
+        onVisibleChanged: {
+            if (!visible) {
+                reveal = 0
+                hoveredProfile = ""
+                if ("activePopup" in pondClock.bar && pondClock.bar.activePopup === "battery")
+                    pondClock.bar.activePopup = ""
+            }
+        }
+
+        PondPanelSurface {
+            id: batSurface
+
+            anchors.fill: parent
+            style: pondClock.style
+            opacity: batteryPopup.reveal
+            scale: 0.90 + batteryPopup.reveal * 0.10
+            transformOrigin: Item.TopLeft
+
+            Text {
+                x: 20
+                y: 18
+                text: "Battery"
+                color: pondClock.style.sidebarForeground
+                opacity: 0.7
+                font.family: pondClock.style.bodyFontFamily
+                font.weight: Font.Medium
+                font.pixelSize: 13
+            }
+
+            // Charging status badge at top-right
+            Row {
+                anchors.right: parent.right
+                anchors.rightMargin: 20
+                y: 18
+                spacing: 5
+                visible: pondClock.batPlugged || !pondClock.hasRealBattery
+
+                Image {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 6
+                    height: 12
+                    source: Qt.resolvedUrl("../PondShared/assets/battery/bolt.svg")
+                    sourceSize: Qt.size(12, 24)
+                }
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: !pondClock.hasRealBattery ? "AC Power" : (pondClock.batCharging ? "Charging" : "Charged")
+                    color: "#CBE25B"
+                    font.family: pondClock.style.bodyFontFamily
+                    font.weight: Font.Medium
+                    font.pixelSize: 13
+                }
+            }
+
+            // Big serif percentage ("49%")
+            Text {
+                x: 20
+                y: 42
+                text: pondClock.hasRealBattery ? `${pondClock.batPercent}%` : "AC"
+                color: pondClock.style.sidebarForeground
+                font.family: pondClock.style.titleFontFamily
+                font.weight: Font.Normal
+                font.pixelSize: 39
+                font.letterSpacing: -1.17
+            }
+
+            // Wattage + Time remaining on right
+            Column {
+                anchors.right: parent.right
+                anchors.rightMargin: 20
+                y: 49
+                spacing: 2
+
+                Row {
+                    anchors.right: parent.right
+                    spacing: 4
+                    visible: pondClock.hasRealBattery && pondClock.batInfo.rate !== null && pondClock.batInfo.rate !== undefined && Math.abs(pondClock.batInfo.rate) > 0.1
+
+                    Image {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 9
+                        height: 9
+                        visible: pondClock.batCharging
+                        source: Qt.resolvedUrl("../PondShared/assets/battery/plus.svg")
+                        sourceSize: Qt.size(18, 18)
+                    }
+
+                    Text {
+                        text: `${Math.round(Math.abs(Number(pondClock.batInfo.rate ?? 0)))}W`
+                        color: pondClock.batCharging ? "#CBE25B" : pondClock.style.sidebarForeground
+                        opacity: pondClock.batCharging ? 1 : 0.4
+                        font.family: pondClock.style.bodyFontFamily
+                        font.weight: Font.Medium
+                        font.pixelSize: 13
+                    }
+                }
+
+                Text {
+                    anchors.right: parent.right
+                    text: pondClock.durationText(pondClock.batInfo)
+                    color: pondClock.style.sidebarForeground
+                    opacity: 0.7
+                    font.family: pondClock.style.bodyFontFamily
+                    font.weight: Font.Medium
+                    font.pixelSize: 13
+                }
+            }
+
+            // Chunky pill progress bar
+            Rectangle {
+                x: 20
+                y: 96
+                width: 240
+                height: 20
+                radius: 6
+                color: Qt.rgba(1, 1, 1, 0.10)
+                clip: true
+
+                Gradient {
+                    id: batChargeGradient
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: Qt.rgba(111 / 255, 124 / 255, 50 / 255, 0.0) }
+                    GradientStop { position: 0.48; color: "#CBE25B" }
+                    GradientStop { position: 1.0; color: "#CBE25B" }
+                }
+
+                Rectangle {
+                    width: parent.width * pondClock.batPercent / 100
+                    height: parent.height
+                    radius: 6
+                    color: pondClock.batLow ? "#EF5350" : pondClock.style.sidebarForeground
+                    gradient: (pondClock.batPlugged || !pondClock.hasRealBattery) ? batChargeGradient : null
+                }
+            }
+
+            Text {
+                x: 20
+                y: 133
+                text: "Power profile"
+                color: pondClock.style.sidebarForeground
+                opacity: 0.7
+                font.family: pondClock.style.bodyFontFamily
+                font.weight: Font.Medium
+                font.pixelSize: 13
+            }
+
+            Text {
+                anchors.right: parent.right
+                anchors.rightMargin: 20
+                y: 133
+                text: batteryPopup.hoveredProfile || batteryPopup.selectedProfileName
+                color: pondClock.style.text
+                font.family: pondClock.style.bodyFontFamily
+                font.weight: Font.Medium
+                font.pixelSize: 13
+            }
+
+            Repeater {
+                model: batteryPopup.profiles
+
+                delegate: Item {
+                    id: profBtn
+
+                    required property var modelData
+                    required property int index
+
+                    readonly property bool selected: batteryPopup.activeModeId === modelData.id
+                    readonly property bool hovered: profHover.hovered
+
+                    x: 20 + index * 82
+                    y: 157
+                    width: 76
+                    height: 40
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 8
+                        color: profBtn.selected ? Qt.alpha(profBtn.modelData.accent, 0.1)
+                            : profBtn.hovered ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.08)
+
+                        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                    }
+
+                    Image {
+                        anchors.centerIn: parent
+                        width: 20
+                        height: 20
+                        source: Qt.resolvedUrl(`../PondShared/assets/battery/${profBtn.modelData.icon}${profBtn.selected ? "-active" : ""}.svg`)
+                        sourceSize: Qt.size(40, 40)
+                        opacity: profBtn.selected || profBtn.hovered ? 1 : 0.6
+                    }
+
+                    HoverHandler {
+                        id: profHover
+                        cursorShape: Qt.PointingHandCursor
+                        onHoveredChanged: {
+                            if (hovered)
+                                batteryPopup.hoveredProfile = profBtn.modelData.name
+                            else if (batteryPopup.hoveredProfile === profBtn.modelData.name)
+                                batteryPopup.hoveredProfile = ""
+                        }
+                    }
+
+                    TapHandler {
+                        onTapped: batteryPopup.selectProfile(profBtn.modelData.id)
+                    }
+                }
+            }
+        }
+    }
+}

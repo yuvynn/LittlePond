@@ -1,0 +1,20 @@
+# Local backups
+.backup_*/
+
+# Logs & temporary backup files
+yasb.log
+*.log
+*.bak
+
+# Runtime & user-specific state files
+pond-keybinds.json
+pond-settings-hotkey.txt
+pond-sysinfo.json
+pond-theme.txt
+pond-wallpaper.json
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+__pycache__/

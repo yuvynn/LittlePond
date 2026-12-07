@@ -1,0 +1,10 @@
+<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <mask id="dndCrescentActive">
+      <rect width="14" height="14" fill="white"/>
+      <circle cx="9.7" cy="4.7" r="4.35" fill="black"/>
+    </mask>
+  </defs>
+  <circle cx="7" cy="7.2" r="5.55" fill="white" mask="url(#dndCrescentActive)"/>
+  <rect x="8.1" y="3.95" width="4.5" height="1.55" rx="0.775" fill="white"/>
+</svg>

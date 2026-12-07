@@ -1,0 +1,10 @@
+<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <mask id="pomoHandsCut">
+      <rect width="14" height="14" fill="white"/>
+      <path d="M7 5.1V8.1L9.05 9.3" stroke="black" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <rect x="5.15" y="1.05" width="3.7" height="1.25" rx="0.625" fill="white"/>
+  <circle cx="7" cy="8.05" r="5.05" fill="white" mask="url(#pomoHandsCut)"/>
+</svg>
