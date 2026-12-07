@@ -1,6 +1,6 @@
 # LittlePond
 
-A sidebar theme for **YASB 3.0** inspired by **Pond** (`bflycomputer/pond-interface`). LittlePond brings a floating card-stack sidebar with smooth transitions between **Expanded** (`156px`) and **Compact** (`48px`) modes, complete with Pond's signature color palettes and interactive Windows 11 system control popups.
+A sidebar theme for **YASB 3.0** inspired by **Pond** (`bflycomputer/pond-interface`). LittlePond brings a floating card-stack sidebar with smooth transitions between **Expanded** (`156px`) and **Compact** (`48px`) modes, complete with Pond's signature color palettes and interactive Windows system control popups.
 
 ## ✨ Widgets & Features
 
@@ -21,14 +21,10 @@ Make sure the following are ready before installing LittlePond:
 1. **Windows 11** — Uses built-in `Segoe UI Variable`, `Segoe Fluent Icons`, `Consolas`, and Windows PowerShell for system actions.
 2. **YASB 3.0** — Built specifically for **YASB 3.0** (Qt Quick / QML based), **not** YASB 2.x. Download and install from the official [amnweb/yasb](https://github.com/amnweb/yasb) repository.
 3. **`IBM Plex Serif` Font (Recommended)** — Used for Pond-style serif headings and accents. You can download it from Google Fonts or the official IBM Plex repository.
-4. **Backup Existing Config** — Back up your current `%USERPROFILE%\.config\yasb` directory before overwriting any files.
 
 ## 🚀 Installation
 
-1. **Back up your current YASB configuration** (if any):
-   ```powershell
-   Copy-Item "$env:USERPROFILE\.config\yasb" "$env:USERPROFILE\.config\yasb-backup" -Recurse
-   ```
+1. **Backup Existing Config** — Back up your current `%USERPROFILE%\.config\yasb` directory before overwriting any files.
 
 2. **Clone this repository** into your YASB config directory:
    ```powershell
@@ -45,7 +41,7 @@ Make sure the following are ready before installing LittlePond:
 
 ## 🙏 Credits & References
 
-The overall visual design, card-stack layout, interactions, and color palettes are inspired by **Pond**, and built on top of the **YASB 3.0** ecosystem:
+The overall visual design, interactions, and color palettes are inspired by **Pond**, and built on top of the **YASB 3.0** ecosystem:
 
 - **Pond Interface Repository**: [bflycomputer/pond-interface](https://github.com/bflycomputer/pond-interface)
 - **Pond Website & Butterfly**: [butterfly.so](https://butterfly.so) (Butterfly Interaction, Inc.)
