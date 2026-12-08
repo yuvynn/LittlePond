@@ -10,12 +10,12 @@ bars:
     screens:
       - '*'
     edge: left
-    thickness: 164
+    thickness: 48
     margin:
       top: 4
       left: 4
       bottom: 4
-      right: 2
+      right: 4
     always_on_top: true
     hide_on_fullscreen: true
     auto_hide: never

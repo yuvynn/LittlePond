@@ -141,7 +141,7 @@ Item {
     function ensurePomoPopup() {
         if (pomoPopup)
             return pomoPopup
-        const comp = Qt.createComponent(Qt.resolvedUrl("PomodoroPopup.qml?rev=20261207_02"))
+        const comp = Qt.createComponent(Qt.resolvedUrl("PomodoroPopup.qml?rev=20261208_01"))
         if (comp.status !== Component.Ready) {
             console.warn("PomodoroPopup load error:", comp.errorString())
             return null

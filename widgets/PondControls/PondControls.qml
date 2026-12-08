@@ -103,7 +103,7 @@ Item {
     function ensureWifiPopup() {
         if (wifiPopup)
             return wifiPopup
-        const comp = Qt.createComponent(Qt.resolvedUrl("WifiStackPopup.qml?rev=20261207_04"))
+        const comp = Qt.createComponent(Qt.resolvedUrl("WifiStackPopup.qml?rev=20261208_01"))
         if (comp.status !== Component.Ready) {
             console.warn("WifiStackPopup load error:", comp.errorString())
             return null
@@ -175,7 +175,7 @@ Item {
     function ensureAudioPopup() {
         if (audioPopup)
             return audioPopup
-        const comp = Qt.createComponent(Qt.resolvedUrl("AudioPopup.qml?rev=20261207_03"))
+        const comp = Qt.createComponent(Qt.resolvedUrl("AudioPopup.qml?rev=20261208_01"))
         if (comp.status !== Component.Ready) {
             console.warn("AudioPopup load error:", comp.errorString())
             return null
@@ -196,7 +196,7 @@ Item {
     function ensureBluetoothPopup() {
         if (bluetoothPopup)
             return bluetoothPopup
-        const comp = Qt.createComponent(Qt.resolvedUrl("BluetoothPopup.qml?rev=20261207_04"))
+        const comp = Qt.createComponent(Qt.resolvedUrl("BluetoothPopup.qml?rev=20261208_01"))
         if (comp.status !== Component.Ready) {
             console.warn("BluetoothPopup load error:", comp.errorString())
             return null
@@ -285,7 +285,7 @@ Item {
         })
     }
 
-    function toggleSettings() {
+    function ensureSettingsWindow() {
         if (wifiPopup)
             wifiPopup.close()
         if (audioPopup)
@@ -296,10 +296,10 @@ Item {
             bar.activePopup = ""
         if (!settingsWindow) {
             const screen = pondControls.Screen
-            const comp = Qt.createComponent(Qt.resolvedUrl("SettingsWindow.qml?rev=20261207_16"))
+            const comp = Qt.createComponent(Qt.resolvedUrl("SettingsWindow.qml?rev=20261208_06"))
             if (comp.status !== Component.Ready) {
                 console.warn("SettingsWindow load error:", comp.errorString())
-                return
+                return null
             }
             settingsWindow = comp.createObject(null, {
                 style: pondControls.style,
@@ -326,13 +326,36 @@ Item {
                 bt: btMonitor
             })
         }
-        if (settingsWindow.visible) {
-            settingsWindow.dismissOverlay("")
+        return settingsWindow
+    }
+
+    function toggleSettings() {
+        const sw = ensureSettingsWindow()
+        if (!sw)
+            return
+        if (sw.visible) {
+            sw.dismissOverlay("")
         } else {
             const screen = pondControls.Screen
-            settingsWindow.area = Qt.rect(screen.virtualX, screen.virtualY, screen.width, screen.height)
-            settingsWindow.openOverlay()
+            sw.area = Qt.rect(screen.virtualX, screen.virtualY, screen.width, screen.height)
+            sw.openOverlay()
         }
+    }
+
+    function openSettingsPage(page: string) {
+        const sw = ensureSettingsWindow()
+        if (!sw)
+            return
+        if (sw.visible && sw.activePage === page) {
+            sw.dismissOverlay("")
+            return
+        }
+        if (!sw.visible) {
+            const screen = pondControls.Screen
+            sw.area = Qt.rect(screen.virtualX, screen.virtualY, screen.width, screen.height)
+            sw.openOverlay()
+        }
+        sw.activePage = page
     }
 
     function toggleCollapse() {
@@ -387,6 +410,26 @@ Item {
         keys: pondControls.isRecordingKeybind ? "" : (pondControls.activeKeybinds.settings || "")
         screen: "active"
         onActivated: pondControls.toggleSettings()
+    }
+    Hotkey {
+        keys: pondControls.isRecordingKeybind ? "" : (pondControls.activeKeybinds.appearance || "")
+        screen: "active"
+        onActivated: pondControls.openSettingsPage("appearance")
+    }
+    Hotkey {
+        keys: pondControls.isRecordingKeybind ? "" : (pondControls.activeKeybinds.wallpaper || "")
+        screen: "active"
+        onActivated: pondControls.openSettingsPage("wallpaper")
+    }
+    Hotkey {
+        keys: pondControls.isRecordingKeybind ? "" : (pondControls.activeKeybinds.keybinds || "")
+        screen: "active"
+        onActivated: pondControls.openSettingsPage("keybinds")
+    }
+    Hotkey {
+        keys: pondControls.isRecordingKeybind ? "" : (pondControls.activeKeybinds.information || "")
+        screen: "active"
+        onActivated: pondControls.openSettingsPage("information")
     }
     Hotkey {
         keys: pondControls.isRecordingKeybind ? "" : (pondControls.activeKeybinds.audio || "")

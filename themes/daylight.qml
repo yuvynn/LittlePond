@@ -7,8 +7,8 @@ Theme {
 
     readonly property string pondName: "daylight"
     readonly property bool pondTranslucent: true
-    readonly property string pondBodyFontFamily: "Segoe UI Variable"
-    readonly property string pondTitleFontFamily: "IBM Plex Serif"
+    readonly property string pondBodyFontFamily: "Onest"
+    readonly property string pondTitleFontFamily: "ABC Gramercy Variable Unlicensed Trial"
     readonly property string pondMonoFontFamily: "Consolas"
 
     readonly property color pondText: "#FFFFFF"
@@ -114,7 +114,7 @@ Theme {
     bar {
         background: Qt.rgba(0, 0, 0, 0.12)
         border: Qt.alpha("#F9EFFF", 0.1)
-        font.family: "Segoe UI Variable"
+        font.family: "Onest"
         font.pixelSize: 13
         iconFont.family: "Segoe Fluent Icons"
         iconFont.pixelSize: 16
@@ -127,7 +127,7 @@ Theme {
         gap: 10
         openDuration: 220
         closeDuration: 180
-        font.family: "Segoe UI Variable"
+        font.family: "Onest"
         iconFont.family: "Segoe Fluent Icons"
     }
 
@@ -135,7 +135,7 @@ Theme {
         background: "#191A1B"
         border: "#3A3A3A"
         radius: 12
-        font.family: "Segoe UI Variable"
+        font.family: "Onest"
         font.pixelSize: 13
         openDuration: 150
     }

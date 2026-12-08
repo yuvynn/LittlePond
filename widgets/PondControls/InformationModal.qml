@@ -381,7 +381,7 @@ Item {
             Rectangle {
                 x: 98
                 y: 31
-                width: 44
+                width: Math.max(44, verLabel.implicitWidth + 12)
                 height: 18
                 radius: 9
                 color: "transparent"
@@ -389,16 +389,17 @@ Item {
                 border.color: Qt.alpha(root.style.text, 0.5)
 
                 InfoLabel {
+                    id: verLabel
                     anchors.horizontalCenter: parent.horizontalCenter
                     capY: 5
-                    text: "V3.0"
+                    text: "YASB"
                 }
             }
 
             InfoLabel {
                 x: 98
                 capY: 62
-                text: "Pond\nYASB"
+                text: "Little\nPond"
                 color: root.style.text
                 font.family: root.style.titleFontFamily
                 font.pixelSize: 17
@@ -407,33 +408,15 @@ Item {
                 lineHeight: 17
             }
 
-            // YASB 3.0 badge aligned to 30px right margin (x: 399..550)
-            Column {
+            // Stylized waving Windows + WIN logo matching PondOS ARCH scanline aesthetic (x: 399..550)
+            Image {
                 x: 399
                 y: 38
-                width: 151
-                spacing: 3
-
-                Text {
-                    width: parent.width
-                    horizontalAlignment: Text.AlignRight
-                    text: "YASB 3.0"
-                    color: Qt.alpha(root.style.text, 0.5)
-                    font.family: root.style.monoFontFamily
-                    font.weight: Font.Bold
-                    font.pixelSize: 20
-                    font.letterSpacing: 0.6
-                }
-                Text {
-                    width: parent.width
-                    horizontalAlignment: Text.AlignRight
-                    text: `Theme: ${root.style.pondName}`
-                    color: root.style.accent
-                    opacity: 0.85
-                    font.family: root.style.bodyFontFamily
-                    font.weight: Font.Medium
-                    font.pixelSize: 12
-                }
+                width: 151.43209838867188
+                height: 42.95694351196289
+                source: Qt.resolvedUrl("../PondShared/assets/information/windows.svg")
+                sourceSize: Qt.size(303, 86)
+                fillMode: Image.PreserveAspectFit
             }
 
             Image {

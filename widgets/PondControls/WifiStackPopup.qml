@@ -218,6 +218,8 @@ BackdropPopup {
     title: "Wifi"
     width: stack.width
     height: stack.height
+    windowWidth: 440
+    windowHeight: 540
     backdropItem: wifiBackdropMask
     enter: NumberAnimation { target: popup; property: "reveal"; to: 1; duration: popup.openDuration; easing.type: Easing.OutCubic }
     exit: NumberAnimation { target: popup; property: "reveal"; to: 0; duration: popup.closeDuration; easing.type: Easing.InCubic }

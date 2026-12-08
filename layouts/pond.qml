@@ -34,6 +34,10 @@ Bar {
 
     readonly property var defaultKeybinds: ({
         settings: "",
+        appearance: "",
+        wallpaper: "",
+        keybinds: "",
+        information: "",
         audio: "",
         wifi: "",
         bluetooth: "",
@@ -90,6 +94,42 @@ Bar {
         saveKeybindsToDisk(next)
     }
 
+    // Clock format state (12h vs 24h persisted to pond-clock.json)
+    property bool clockHour24: readSavedClockHour24()
+
+    function readSavedClockHour24(): bool {
+        const raw = FileStore.read(FileStore.resolve("pond-clock.json"))
+        if (raw && raw.trim().length > 0) {
+            try {
+                const parsed = JSON.parse(raw)
+                if (parsed && typeof parsed === "object" && "hour24" in parsed)
+                    return !!parsed.hour24
+            } catch (e) {}
+        }
+        return false
+    }
+
+    function setClockHour24(enabled: bool) {
+        const next = !!enabled
+        if (clockHour24 === next)
+            return
+        clockHour24 = next
+        const statePath = FileStore.resolve("pond-clock.json")
+        if (!statePath)
+            return
+        const safePath = statePath.replace(/'/g, "''")
+        const b64 = Qt.btoa(JSON.stringify({ hour24: next }))
+        const ps = `[IO.File]::WriteAllText('${safePath}',[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')),(New-Object Text.UTF8Encoding $false))`
+        if (clockSaveProc.running)
+            clockSaveProc.kill()
+        clockSaveProc.command = ["powershell.exe", "-NoProfile", "-Command", ps]
+        clockSaveProc.run()
+    }
+
+    Process {
+        id: clockSaveProc
+    }
+
     // Dynamic Daylight Gradient & Custom Wallpaper Manager (single fixed file = 1 Windows Recent slot)
     property bool wallpaperDynamicEnabled: false
     property int wallpaperIntervalMinutes: 5
@@ -100,6 +140,23 @@ Bar {
     property var wallpaperFiles: []
     property var wallpaperItems: [] // flattened deduplicated [{ path, folder }]
     property bool wallpaperBusy: false
+    readonly property var includedWallpaperNames: [
+        "ales krivec.jpg",
+        "babbling waters_boston public library.jpg",
+        "coniston_samuel arkwright.jpg",
+        "daniel mirlea.jpg",
+        "deserto de huacachina_ze paulo.jpg",
+        "grasmere_birmingham museums trust.jpg",
+        "moonset at dawn_mohammad alizade.jpg",
+        "mount starr king_the cleveland museum of art.jpg",
+        "near glarus_birmingham museums trust.jpg",
+        "pablo merchán montes.jpg",
+        "patrick shaun.jpg",
+        "sa from space_planet volumes.jpg",
+        "sean pierce.jpg",
+        "winter sunset_ales krivec.jpg"
+    ]
+    readonly property var includedWallpapers: includedWallpaperNames.map(n => FileStore.resolve("widgets/PondShared/assets/wallpapers/" + n)).filter(p => !!p)
 
     function wallpaperScriptPath(): string {
         return FileStore.resolve("widgets/PondShared/pond_wallpaper.ps1") || ""

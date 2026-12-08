@@ -834,7 +834,7 @@ Window {
             id: infoModalLoader
             scale: Math.min(1, (win.width - 60) / (item ? item.implicitWidth : 580))
 
-            Component.onCompleted: setSource(Qt.resolvedUrl("InformationModal.qml?rev=20261207_05"), {
+            Component.onCompleted: setSource(Qt.resolvedUrl("InformationModal.qml?rev=20261208_03"), {
                 style: win.style,
                 availableHeight: Math.max(200, win.height - 70),
                 cachedInfo: win.infoCache,
@@ -1181,18 +1181,50 @@ Window {
             readonly property int intervalMinutes: win.barController && ("wallpaperIntervalMinutes" in win.barController) ? Number(win.barController.wallpaperIntervalMinutes) : 5
             readonly property string currentWallpaper: win.barController && ("wallpaperCurrentPath" in win.barController) ? (win.barController.wallpaperCurrentPath || "") : ""
             readonly property var customItems: win.barController && ("wallpaperItems" in win.barController) ? (win.barController.wallpaperItems || []) : []
+            readonly property var includedItems: win.barController && ("includedWallpapers" in win.barController) ? (win.barController.includedWallpapers || []) : []
             readonly property bool wallpaperBusy: win.barController && ("wallpaperBusy" in win.barController) ? !!win.barController.wallpaperBusy : false
 
             readonly property var tileModel: {
                 const list = [
-                    { isAdd: true, path: "" }
+                    { isAdd: true, isIncluded: false, path: "" }
                 ]
+                const seen = ({})
                 for (let i = 0; i < customItems.length; i++) {
                     const it = customItems[i]
-                    if (it && it.path)
-                        list.push({ isAdd: false, path: it.path })
+                    if (it && it.path) {
+                        const k = it.path.toLowerCase()
+                        if (!seen[k]) {
+                            seen[k] = true
+                            list.push({ isAdd: false, isIncluded: false, path: it.path })
+                        }
+                    }
+                }
+                for (let j = 0; j < includedItems.length; j++) {
+                    const p = includedItems[j]
+                    if (p) {
+                        const k = p.toLowerCase()
+                        if (!seen[k]) {
+                            seen[k] = true
+                            list.push({ isAdd: false, isIncluded: true, path: p })
+                        }
+                    }
                 }
                 return list
+            }
+
+            function wpTitle(p: string, included: bool): string {
+                const name = baseName(p).replace(/\.[^/.]+$/, "")
+                const idx = name.indexOf("_")
+                const raw = idx >= 0 ? name.slice(0, idx) : name
+                return raw.replace(/\b\w/g, c => c.toUpperCase())
+            }
+
+            function wpSubtitle(p: string, included: bool): string {
+                const name = baseName(p).replace(/\.[^/.]+$/, "")
+                const idx = name.indexOf("_")
+                if (idx >= 0)
+                    return name.slice(idx + 1).replace(/\b\w/g, c => c.toUpperCase())
+                return included ? "Included" : "Custom"
             }
 
             function toFileUrl(p: string): string {
@@ -1449,6 +1481,7 @@ Window {
                     id: wpTile
                     required property var modelData
                     readonly property bool isAdd: !!modelData.isAdd
+                    readonly property bool isIncluded: !!modelData.isIncluded
                     readonly property string filePath: modelData.path || ""
                     readonly property bool selected: !isAdd && !wpModal.dynamicEnabled
                         && wpModal.currentWallpaper.toLowerCase() === filePath.toLowerCase()
@@ -1571,7 +1604,7 @@ Window {
                                     x: 12
                                     y: 112
                                     width: parent.width - 58
-                                    text: wpModal.baseName(wpTile.filePath)
+                                    text: wpModal.wpTitle(wpTile.filePath, wpTile.isIncluded)
                                     elide: Text.ElideRight
                                     color: "#FFFFFF"
                                     font.family: win.style.bodyFontFamily
@@ -1583,7 +1616,7 @@ Window {
                                     x: 12
                                     y: 129
                                     width: parent.width - 58
-                                    text: "Custom"
+                                    text: wpModal.wpSubtitle(wpTile.filePath, wpTile.isIncluded)
                                     elide: Text.ElideRight
                                     color: Qt.rgba(1, 1, 1, 0.55)
                                     font.family: win.style.bodyFontFamily
@@ -1592,9 +1625,9 @@ Window {
                                 }
                             }
 
-                            // Hover-only remove button on custom images
+                            // Hover-only remove button on user-added custom images
                             Rectangle {
-                                visible: !wpTile.isAdd && (tileHover.hovered || delTileMouse.containsMouse)
+                                visible: !wpTile.isAdd && !wpTile.isIncluded && (tileHover.hovered || delTileMouse.containsMouse)
                                 anchors.top: parent.top
                                 anchors.right: parent.right
                                 anchors.margins: 8
@@ -1949,6 +1982,94 @@ Window {
                     }
                 }
 
+                // Time Format row (12h / 24h segmented control)
+                Rectangle {
+                    readonly property bool is24h: win.barController && ("clockHour24" in win.barController)
+                        ? !!win.barController.clockHour24
+                        : false
+
+                    width: sysCol.width
+                    height: 52
+                    radius: parent.parent.rowRadius
+                    color: win.style.drawerFill
+                    border.width: 1
+                    border.color: win.style.outline
+
+                    Text {
+                        x: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Time Format"
+                        color: win.style.text
+                        font.family: win.style.bodyFontFamily
+                        font.weight: Font.Medium
+                        font.pixelSize: 14
+                    }
+
+                    Rectangle {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: tfRow.implicitWidth + 2
+                        height: 34
+                        radius: 8
+                        color: "transparent"
+                        border.width: 1
+                        border.color: win.style.outline
+                        antialiasing: true
+
+                        Row {
+                            id: tfRow
+                            x: 1
+                            y: 1
+                            spacing: 0
+
+                            Repeater {
+                                model: [
+                                    { label: "12h", val: false },
+                                    { label: "24h", val: true }
+                                ]
+                                delegate: Rectangle {
+                                    id: tfSeg
+                                    required property var modelData
+                                    required property int index
+                                    readonly property bool active: parent.parent.parent.is24h === modelData.val
+
+                                    width: 48
+                                    height: 32
+                                    topLeftRadius: index === 0 ? 6 : 2
+                                    bottomLeftRadius: index === 0 ? 6 : 2
+                                    topRightRadius: index === 1 ? 6 : 2
+                                    bottomRightRadius: index === 1 ? 6 : 2
+                                    color: active
+                                        ? (tfHover.hovered ? win.style.controlHover : win.style.drawerFill)
+                                        : (tfHover.hovered ? win.style.drawerRowHover : "transparent")
+                                    antialiasing: true
+
+                                    Behavior on color { ColorAnimation { duration: 100 } }
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: tfSeg.modelData.label
+                                        color: win.style.text
+                                        opacity: tfSeg.active ? 1.0 : (tfHover.hovered ? 0.85 : 0.55)
+                                        font.family: win.style.bodyFontFamily
+                                        font.weight: tfSeg.active ? Font.Medium : Font.Normal
+                                        font.pixelSize: 12
+                                    }
+
+                                    HoverHandler { id: tfHover; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        onTapped: {
+                                            if (win.barController && "setClockHour24" in win.barController)
+                                                win.barController.setClockHour24(tfSeg.modelData.val)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Keybinds subpage navigation row (matches PondOS System modal)
                 Rectangle {
                     width: sysCol.width
@@ -2060,6 +2181,15 @@ Window {
                         { id: "wifi", label: "Open Wi-Fi" },
                         { id: "bluetooth", label: "Open Bluetooth" },
                         { id: "collapse", label: "Toggle Compact Sidebar" }
+                    ]
+                },
+                {
+                    title: "Settings Pages",
+                    items: [
+                        { id: "appearance", label: "Open Appearance" },
+                        { id: "wallpaper", label: "Open Wallpaper" },
+                        { id: "keybinds", label: "Open Keybinds" },
+                        { id: "information", label: "Open Information" }
                     ]
                 },
                 {

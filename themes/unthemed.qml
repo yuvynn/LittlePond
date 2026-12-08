@@ -7,8 +7,8 @@ Theme {
 
     readonly property string pondName: "unthemed"
     readonly property bool pondTranslucent: false
-    readonly property string pondBodyFontFamily: "Segoe UI Variable"
-    readonly property string pondTitleFontFamily: "IBM Plex Serif"
+    readonly property string pondBodyFontFamily: "Onest"
+    readonly property string pondTitleFontFamily: "ABC Gramercy Variable Unlicensed Trial"
     readonly property string pondMonoFontFamily: "Consolas"
 
     readonly property color pondText: "#FFFFFF"
@@ -114,7 +114,7 @@ Theme {
     bar {
         background: "#1D1D1D"
         border: "#303030"
-        font.family: "Segoe UI Variable"
+        font.family: "Onest"
         font.pixelSize: 13
         iconFont.family: "Segoe Fluent Icons"
         iconFont.pixelSize: 16
@@ -127,7 +127,7 @@ Theme {
         gap: 10
         openDuration: 220
         closeDuration: 180
-        font.family: "Segoe UI Variable"
+        font.family: "Onest"
         iconFont.family: "Segoe Fluent Icons"
     }
 
@@ -135,7 +135,7 @@ Theme {
         background: "#1D1D1D"
         border: "#3D3D3D"
         radius: 12
-        font.family: "Segoe UI Variable"
+        font.family: "Onest"
         font.pixelSize: 13
         openDuration: 150
     }

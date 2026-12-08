@@ -58,6 +58,8 @@ BackdropPopup {
     title: "Bluetooth"
     width: stack.width
     height: stack.height
+    windowWidth: 440
+    windowHeight: 520
     backdropItem: btBackdropMask
     enter: NumberAnimation { target: popup; property: "reveal"; to: 1; duration: popup.openDuration; easing.type: Easing.OutCubic }
     exit: NumberAnimation { target: popup; property: "reveal"; to: 0; duration: popup.closeDuration; easing.type: Easing.InCubic }

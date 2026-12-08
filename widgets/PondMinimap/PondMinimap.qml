@@ -74,8 +74,26 @@ Item {
         ignoreTitles: minimap.settings.ignoreTitles
     }
 
+    property int pendingSwitchDesktop: 0
+
+    function createAndSwitch(targetNum: int) {
+        pendingSwitchDesktop = targetNum
+        vdesktops.create()
+        if (vdesktops.desktops.length >= targetNum) {
+            pendingSwitchDesktop = 0
+            vdesktops.switchTo(targetNum)
+        }
+    }
+
     VirtualDesktops {
         id: vdesktops
+        onDesktopsChanged: {
+            if (minimap.pendingSwitchDesktop > 0 && desktops.length >= minimap.pendingSwitchDesktop) {
+                const target = minimap.pendingSwitchDesktop
+                minimap.pendingSwitchDesktop = 0
+                switchTo(target)
+            }
+        }
     }
 
     LaunchpadApps {
@@ -177,15 +195,16 @@ Item {
         + Math.max(0, spatialRows.length - 1) * rowGap
 
     readonly property real collapsedNaturalHeight: {
-        let h = 8
+        let h = 8 // 4px top + 4px bottom padding
         for (let i = 0; i < spatialRows.length; i++) {
             const r = spatialRows[i]
-            const rowH = (r.active && r.items.length > 0)
-                ? (37 + r.items.length * (collapsedControlSize + 8) - 4)
-                : 41
-            h += rowH + 8
+            const visibleApps = Math.min(4, r.items.length)
+            const rowH = (r.active && visibleApps > 0)
+                ? (38 + visibleApps * (collapsedControlSize + 6))
+                : 40
+            h += rowH + (i > 0 ? 6 : 0)
         }
-        return Math.max(120, h)
+        return Math.max(48, h)
     }
 
     readonly property real maxAvailableHeight: ("availableMinimapHeight" in bar) ? bar.availableMinimapHeight : 480
@@ -338,7 +357,7 @@ Item {
                                 } else if (!rowItem.modelData.isPlaceholderRow) {
                                     vdesktops.switchTo(rowItem.modelData.number)
                                 } else {
-                                    vdesktops.create()
+                                    minimap.createAndSwitch(rowItem.modelData.number)
                                 }
                             }
                         }
@@ -590,8 +609,9 @@ Item {
 
                         required property var modelData
                         readonly property var cItems: modelData.items
-                        readonly property int cHeight: (modelData.active && cItems.length > 0)
-                            ? (36 + cItems.length * (minimap.collapsedControlSize + 6))
+                        readonly property int visibleApps: Math.min(4, cItems.length)
+                        readonly property int cHeight: (modelData.active && visibleApps > 0)
+                            ? (38 + visibleApps * (minimap.collapsedControlSize + 6))
                             : 40
 
                         width: collapsedColumn.width
@@ -621,18 +641,21 @@ Item {
                                 } else if (!cRow.modelData.isPlaceholderRow) {
                                     vdesktops.switchTo(cRow.modelData.number)
                                 } else {
-                                    vdesktops.create()
+                                    minimap.createAndSwitch(cRow.modelData.number)
                                 }
                             }
                         }
 
                         Column {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            y: 10
+                            anchors.verticalCenter: (!cRow.modelData.active && !cRow.modelData.populated) ? parent.verticalCenter : undefined
+                            y: (!cRow.modelData.active && !cRow.modelData.populated) ? 0 : 10
                             spacing: 4
 
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
+                                height: 16
+                                verticalAlignment: Text.AlignVCenter
                                 text: cRow.modelData.number < 10 ? `0${cRow.modelData.number}` : String(cRow.modelData.number)
                                 color: minimap.style.sidebarForeground
                                 opacity: cRow.modelData.active ? 1.0 : 0.5
@@ -659,47 +682,60 @@ Item {
                             }
                         }
 
-                        // Active row window icons stacked vertically
-                        Column {
-                            anchors.horizontalCenter: parent.horizontalCenter
+                        // Active row window icons stacked vertically (max 4 visible, scrollable when > 4)
+                        Flickable {
+                            id: cAppScroll
+                            x: 0
                             y: 34
-                            spacing: 6
+                            width: parent.width
+                            height: cRow.visibleApps > 0 ? (cRow.visibleApps * (minimap.collapsedControlSize + 6) - 6) : 0
+                            contentWidth: width
+                            contentHeight: cAppCol.implicitHeight
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            interactive: cRow.cItems.length > 4
                             visible: cRow.modelData.active && cRow.cItems.length > 0
 
-                            Repeater {
-                                model: cRow.cItems
-                                delegate: Item {
-                                    id: cWin
-                                    required property var modelData
-                                    width: minimap.collapsedControlSize
-                                    height: minimap.collapsedControlSize
+                            Column {
+                                id: cAppCol
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                spacing: 6
 
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: width / 2
-                                        color: cWin.modelData.active ? Qt.alpha(minimap.style.accent, 0.16)
-                                            : cWinMouse.containsMouse ? minimap.style.workspaceHover : "transparent"
-                                        border.width: cWin.modelData.active ? 1.5 : 1
-                                        border.color: cWin.modelData.active ? minimap.style.accent : minimap.style.workspaceOutline
-                                    }
+                                Repeater {
+                                    model: cRow.cItems
+                                    delegate: Item {
+                                        id: cWin
+                                        required property var modelData
+                                        width: minimap.collapsedControlSize
+                                        height: minimap.collapsedControlSize
 
-                                    Image {
-                                        anchors.centerIn: parent
-                                        width: 16
-                                        height: 16
-                                        source: (cWin.modelData.icon ?? "").startsWith("image://icon/")
-                                            ? cWin.modelData.icon.replace(/\/\d+$/, "/" + allApps.iconRevision)
-                                            : (cWin.modelData.icon ?? "")
-                                        sourceSize: Qt.size(32, 32)
-                                        fillMode: Image.PreserveAspectFit
-                                    }
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: width / 2
+                                            color: cWin.modelData.active ? Qt.alpha(minimap.style.accent, 0.16)
+                                                : cWinMouse.containsMouse ? minimap.style.workspaceHover : "transparent"
+                                            border.width: cWin.modelData.active ? 1.5 : 1
+                                            border.color: cWin.modelData.active ? minimap.style.accent : minimap.style.workspaceOutline
+                                        }
 
-                                    MouseArea {
-                                        id: cWinMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: minimap.activateItem(cWin.modelData)
+                                        Image {
+                                            anchors.centerIn: parent
+                                            width: 16
+                                            height: 16
+                                            source: (cWin.modelData.icon ?? "").startsWith("image://icon/")
+                                                ? cWin.modelData.icon.replace(/\/\d+$/, "/" + allApps.iconRevision)
+                                                : (cWin.modelData.icon ?? "")
+                                            sourceSize: Qt.size(32, 32)
+                                            fillMode: Image.PreserveAspectFit
+                                        }
+
+                                        MouseArea {
+                                            id: cWinMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: minimap.activateItem(cWin.modelData)
+                                        }
                                     }
                                 }
                             }

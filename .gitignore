@@ -7,6 +7,7 @@ yasb.log
 *.bak
 
 # Runtime & user-specific state files
+pond-clock.json
 pond-keybinds.json
 pond-settings-hotkey.txt
 pond-sysinfo.json

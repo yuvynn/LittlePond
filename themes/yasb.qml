@@ -43,7 +43,7 @@ Theme {
         background: Qt.alpha(colors.background, 0.85)
         border: colors.border
         // Widget labels on the bar
-        font.family: "Segoe UI"
+        font.family: "Onest"
         font.pixelSize: 13
         // Widget icons on the bar
         iconFont.family: "Segoe Fluent Icons"
@@ -59,7 +59,7 @@ Theme {
         // Milliseconds
         openDuration: 180
         closeDuration: 140
-        font.family: "Segoe UI"
+        font.family: "Onest"
         // Icons in popups
         iconFont.family: "Segoe Fluent Icons"
     }
@@ -69,7 +69,7 @@ Theme {
         background: dark ? "#2C2C2C" : "#F9F9F9"
         border: colors.border
         radius: 8
-        font.family: "Segoe UI"
+        font.family: "Onest"
         font.pixelSize: 13
         // Milliseconds the menu takes to fade in
         openDuration: 150

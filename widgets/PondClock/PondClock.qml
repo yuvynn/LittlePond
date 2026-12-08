@@ -53,8 +53,10 @@ Item {
     readonly property bool batLow: hasRealBattery && !batPlugged && batPercent <= settings.lowBatteryThreshold
     readonly property color batColor: batPlugged ? style.chargeGreen : batLow ? "#EF5350" : style.sidebarForeground
 
+    readonly property bool hour24: ("clockHour24" in bar) ? !!bar.clockHour24 : settings.hour24
+
     readonly property string timeDigits: {
-        if (settings.hour24)
+        if (pondClock.hour24)
             return Qt.formatTime(nowTime, "HH:mm")
         let h = nowTime.getHours() % 12
         if (h === 0)
@@ -231,7 +233,7 @@ Item {
                 id: timeLabel
                 x: 12
                 y: 8
-                width: pondClock.settings.hour24 ? 90 : Math.max(40, 100 - x - Math.ceil(periodLabel.implicitWidth) - 3)
+                width: pondClock.hour24 ? 90 : Math.max(40, 100 - x - Math.ceil(periodLabel.implicitWidth) - 3)
                 height: 42
                 text: pondClock.timeDigits
                 color: pondClock.style.sidebarForeground
@@ -248,7 +250,7 @@ Item {
                 id: periodLabel
                 x: Math.min(100 - Math.ceil(implicitWidth), timeLabel.x + Math.ceil(timeLabel.paintedWidth) + 3)
                 y: 30
-                visible: !pondClock.settings.hour24
+                visible: !pondClock.hour24
                 text: pondClock.timePeriod
                 color: pondClock.style.sidebarForeground
                 opacity: 0.7
@@ -303,10 +305,14 @@ Item {
                 cursorShape: Qt.PointingHandCursor
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onClicked: mouse => {
-                    if (mouse.button === Qt.RightButton)
-                        pondClock.settings.hour24 = !pondClock.settings.hour24
-                    else
+                    if (mouse.button === Qt.RightButton) {
+                        if ("setClockHour24" in pondClock.bar)
+                            pondClock.bar.setClockHour24(!pondClock.hour24)
+                        else
+                            pondClock.settings.hour24 = !pondClock.settings.hour24
+                    } else {
                         pondClock.toggleCalendar()
+                    }
                 }
             }
 
@@ -411,14 +417,14 @@ Item {
 
             Column {
                 x: 0
-                y: 12
+                y: Math.round((63 - height) / 2)
                 width: parent.width
                 spacing: 0
 
                 Text {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
-                    text: Qt.formatTime(pondClock.nowTime, pondClock.settings.hour24 ? "HH" : "hh AP").split(" ")[0]
+                    text: Qt.formatTime(pondClock.nowTime, pondClock.hour24 ? "HH" : "hh AP").split(" ")[0]
                     color: pondClock.style.sidebarForeground
                     font.family: pondClock.style.monoFontFamily
                     font.pixelSize: 13
@@ -434,7 +440,7 @@ Item {
                 Text {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
-                    visible: !pondClock.settings.hour24
+                    visible: !pondClock.hour24
                     text: pondClock.timePeriod
                     color: pondClock.style.sidebarForeground
                     opacity: 0.3
@@ -481,8 +487,18 @@ Item {
                 y: 0
                 width: parent.width
                 height: 110
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
                 cursorShape: Qt.PointingHandCursor
-                onClicked: pondClock.toggleCalendar()
+                onClicked: mouse => {
+                    if (mouse.button === Qt.RightButton) {
+                        if ("setClockHour24" in pondClock.bar)
+                            pondClock.bar.setClockHour24(!pondClock.hour24)
+                        else
+                            pondClock.settings.hour24 = !pondClock.settings.hour24
+                    } else {
+                        pondClock.toggleCalendar()
+                    }
+                }
             }
 
             Rectangle {
@@ -494,13 +510,13 @@ Item {
                 color: pondClock.style.sidebarDivider
             }
 
-            // Compact battery icon button
+            // Compact battery icon button (4px left/right/bottom inset, radius 12 matching PondMinimap)
             Rectangle {
-                x: 8
-                y: 115
-                width: 32
-                height: 32
-                radius: 8
+                x: 4
+                y: 113
+                width: 40
+                height: 38
+                radius: 12
                 visible: pondClock.showBattery
                 color: pondClock.batLow ? Qt.alpha(pondClock.style.lowAmber, 0.12)
                     : compactBatMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent"

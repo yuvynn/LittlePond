@@ -1,4 +1,4 @@
-﻿import QtQuick
+import QtQuick
 import Yasb.Themes
 
 // PondOS Hazel theme for YASB 3.0 (matched to bflycomputer/pond-interface shell/themes/Hazel.qml)
@@ -7,8 +7,8 @@ Theme {
 
     readonly property string pondName: "hazel"
     readonly property bool pondTranslucent: true
-    readonly property string pondBodyFontFamily: "Segoe UI Variable"
-    readonly property string pondTitleFontFamily: "IBM Plex Serif"
+    readonly property string pondBodyFontFamily: "Onest"
+    readonly property string pondTitleFontFamily: "ABC Gramercy Variable Unlicensed Trial"
     readonly property string pondMonoFontFamily: "Consolas"
 
     readonly property color pondText: "#FFF7E9"
@@ -118,7 +118,7 @@ Theme {
     bar {
         background: Qt.rgba(0, 0, 0, 0.12)
         border: Qt.alpha("#F9EFFF", 0.1)
-        font.family: "Segoe UI Variable"
+        font.family: "Onest"
         font.pixelSize: 13
         iconFont.family: "Segoe Fluent Icons"
         iconFont.pixelSize: 16
@@ -131,7 +131,7 @@ Theme {
         gap: 10
         openDuration: 220
         closeDuration: 180
-        font.family: "Segoe UI Variable"
+        font.family: "Onest"
         iconFont.family: "Segoe Fluent Icons"
     }
 
@@ -139,7 +139,7 @@ Theme {
         background: "#221B15"
         border: "#45372B"
         radius: 12
-        font.family: "Segoe UI Variable"
+        font.family: "Onest"
         font.pixelSize: 13
         openDuration: 150
     }

@@ -14,8 +14,8 @@ QtObject {
     readonly property var pal: paletteFor(pondName)
 
     readonly property bool translucent: pal.translucent
-    readonly property string bodyFontFamily: raw && raw.pondBodyFontFamily ? raw.pondBodyFontFamily : (theme && theme.popup ? theme.popup.font.family : "Segoe UI Variable")
-    readonly property string titleFontFamily: raw && raw.pondTitleFontFamily ? raw.pondTitleFontFamily : "IBM Plex Serif"
+    readonly property string bodyFontFamily: raw && raw.pondBodyFontFamily ? raw.pondBodyFontFamily : (theme && theme.popup ? theme.popup.font.family : "Onest")
+    readonly property string titleFontFamily: raw && raw.pondTitleFontFamily ? raw.pondTitleFontFamily : "ABC Gramercy Variable Unlicensed Trial"
     readonly property string monoFontFamily: raw && raw.pondMonoFontFamily ? raw.pondMonoFontFamily : "Consolas"
 
     readonly property color text: pal.text
