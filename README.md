@@ -1,6 +1,6 @@
 # LittlePond
 
-A sidebar theme for **YASB 3.0** inspired by **Pond** (`bflycomputer/pond-interface`). LittlePond brings a floating card-stack sidebar with smooth transitions between **Expanded** (`156px`) and **Compact** (`48px`) modes, complete with Pond's signature color palettes and interactive Windows system control popups.
+A sidebar theme for **YASB 3.0** inspired by **Pond**. LittlePond brings a floating card-stack sidebar with smooth transitions between **Expanded** (`156px`) and **Compact** (`48px`) modes, complete with Pond's signature color palettes and interactive Windows system control popups.
 
 ## ✨ Widgets & Features
 
