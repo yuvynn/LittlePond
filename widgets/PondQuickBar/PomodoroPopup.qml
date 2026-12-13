@@ -14,8 +14,8 @@ BackdropPopup {
 
     required property PondStyle style
     required property var quickBar
-    property int openDuration: 220
-    property int closeDuration: 180
+    property int openDuration: style.openDuration
+    property int closeDuration: style.closeDuration
     property real reveal: 0
 
     function openStack() {
@@ -56,7 +56,7 @@ BackdropPopup {
 
         style: popup.style
         opacity: popup.reveal
-        scale: 0.90 + popup.reveal * 0.10
+        scale: popup.style.popupClosedScale + popup.reveal * (1 - popup.style.popupClosedScale)
         transformOrigin: Item.BottomLeft
         onCloseRequested: popup.close()
 
@@ -77,7 +77,7 @@ BackdropPopup {
             property bool interactive: true
             property PondStyle style: popup.style
 
-            readonly property real naturalHeight: mainCol.implicitHeight + 40
+            readonly property real naturalHeight: mainCol.implicitHeight + popup.style.panelPadding * 2
             readonly property real headerDividerY: 63.5
             readonly property real progressRatio: popup.quickBar.currentPhaseDuration > 0
                 ? Math.max(0, Math.min(1, 1.0 - (popup.quickBar.pomodoroSeconds / popup.quickBar.currentPhaseDuration)))
@@ -89,58 +89,35 @@ BackdropPopup {
 
             Column {
                 id: mainCol
-                x: 20
-                y: 20
-                width: mainRoot.width - 40
-                spacing: 16
+                x: popup.style.panelPadding
+                y: popup.style.panelPadding
+                width: mainRoot.width - popup.style.panelPadding * 2
+                spacing: popup.style.spaceLg
 
                 // Header: Title + Settings button
                 Item {
                     width: parent.width
-                    height: 32
+                    height: popup.style.iconButtonSize
 
                     Text {
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Pomodoro"
                         font.family: popup.style.titleFontFamily
-                        font.pixelSize: 20
+                        font.pixelSize: popup.style.fontSectionTitle
                         color: popup.style.text
                     }
 
-                    Rectangle {
+                    PondIconButton {
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 32
-                        height: 32
-                        radius: 8
-                        color: settingsHover.hovered ? popup.style.drawerRowHover : "transparent"
-
-                        Image {
-                            id: settingsIcon
-                            anchors.centerIn: parent
-                            width: 20
-                            height: 20
-                            source: Qt.resolvedUrl("assets/settings.svg")
-                            sourceSize: Qt.size(40, 40)
-                            visible: false
-                        }
-
-                        MultiEffect {
-                            anchors.fill: settingsIcon
-                            source: settingsIcon
-                            colorization: 1.0
-                            colorizationColor: popup.style.text
-                            opacity: settingsHover.hovered ? 1.0 : 0.85
-                        }
-
-                        HoverHandler { id: settingsHover; cursorShape: Qt.PointingHandCursor }
-                        MouseArea {
-                            anchors.fill: parent
-                            enabled: mainRoot.interactive
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: mainRoot.stackController.push("settings", null)
-                        }
+                        style: popup.style
+                        variant: "subtle"
+                        iconSize: 20
+                        forceTint: true
+                        enabled: mainRoot.interactive
+                        iconSource: Qt.resolvedUrl("assets/settings.svg")
+                        onClicked: mainRoot.stackController.push("settings", null)
                     }
                 }
 
@@ -173,7 +150,7 @@ BackdropPopup {
                         Column {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 4
+                            spacing: popup.style.spaceXs
 
                             Text {
                                 anchors.right: parent.right
@@ -181,7 +158,7 @@ BackdropPopup {
                                     ? ("Session " + (popup.quickBar.completedSessions + 1) + "/" + popup.quickBar.sessionTarget)
                                     : ("Session " + (popup.quickBar.completedSessions + 1))
                                 font.family: popup.style.bodyFontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: popup.style.fontCaption
                                 color: popup.style.text
                                 opacity: 0.58
                             }
@@ -190,151 +167,70 @@ BackdropPopup {
                                 anchors.right: parent.right
                                 text: popup.quickBar.phaseLabelShort
                                 font.family: popup.style.bodyFontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: popup.style.fontCaption
                                 color: popup.style.text
                             }
                         }
                     }
 
                     // Progress bar
-                    Rectangle {
+                    PondProgressBar {
                         width: parent.width
-                        height: 20
-                        radius: 6
-                        color: popup.style.drawerSliderTrack
-                        clip: true
-
-                        Rectangle {
-                            width: Math.round(parent.width * mainRoot.progressRatio)
-                            height: parent.height
-                            radius: 6
-                            color: popup.style.text
-
-                            Behavior on width {
-                                NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
-                            }
-                        }
+                        style: popup.style
+                        value: mainRoot.progressRatio
+                        barHeight: 20
+                        barRadius: popup.style.radiusSm
+                        trackColor: popup.style.drawerSliderTrack
+                        fillColor: popup.style.text
                     }
 
-                    // Action buttons: Play/Pause, Restart, Skip (styled like Power Profile buttons)
+                    // Action buttons: Play/Pause, Restart, Skip
                     Row {
                         width: parent.width
                         spacing: 6
 
-                        readonly property real btnWidth: (width - 16) / 3
+                        readonly property real btnWidth: (width - spacing * 2) / 3
 
                         // Play / Pause button
-                        Rectangle {
+                        PondButton {
                             width: parent.btnWidth
-                            height: 40
-                            radius: 10
-                            color: popup.quickBar.pomodoroRunning
-                                ? (playMouse.containsMouse ? Qt.rgba(1, 229 / 255, 29 / 255, 0.20) : Qt.rgba(1, 229 / 255, 29 / 255, 0.12))
-                                : (playMouse.containsMouse ? Qt.rgba(176 / 255, 1, 79 / 255, 0.18) : popup.style.drawerFill)
-
-                            Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
-
-                            Image {
-                                id: playIcon
-                                anchors.centerIn: parent
-                                width: 20
-                                height: 20
-                                source: Qt.resolvedUrl(popup.quickBar.pomodoroRunning ? "assets/pause.svg" : "assets/play.svg")
-                                sourceSize: Qt.size(40, 40)
-                                visible: false
-                            }
-
-                            MultiEffect {
-                                anchors.fill: playIcon
-                                source: playIcon
-                                colorization: 1.0
-                                colorizationColor: popup.quickBar.pomodoroRunning
-                                    ? popup.style.lowAmber
-                                    : popup.style.enabledMark
-                            }
-
-                            MouseArea {
-                                id: playMouse
-                                anchors.fill: parent
-                                enabled: mainRoot.interactive
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: popup.quickBar.togglePomodoro()
-                            }
+                            style: popup.style
+                            variant: "secondary"
+                            enabled: mainRoot.interactive
+                            iconSource: Qt.resolvedUrl(popup.quickBar.pomodoroRunning ? "assets/pause.svg" : "assets/play.svg")
+                            iconSize: 20
+                            restFill: popup.quickBar.pomodoroRunning ? Qt.alpha(popup.style.lowAmber, 0.12) : popup.style.drawerFill
+                            hoverFill: popup.quickBar.pomodoroRunning ? Qt.alpha(popup.style.lowAmber, 0.20) : Qt.alpha(popup.style.enabledMark, 0.18)
+                            textColor: popup.quickBar.pomodoroRunning ? popup.style.lowAmber : popup.style.enabledMark
+                            onClicked: popup.quickBar.togglePomodoro()
                         }
 
                         // Restart button
-                        Rectangle {
+                        PondButton {
+                            id: restartBtn
                             width: parent.btnWidth
-                            height: 40
-                            radius: 10
-                            color: restartMouse.containsMouse ? popup.style.controlHover : popup.style.drawerFill
-
-                            Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
-
-                            Image {
-                                id: restartIcon
-                                anchors.centerIn: parent
-                                width: 20
-                                height: 20
-                                source: Qt.resolvedUrl("assets/restart.svg")
-                                sourceSize: Qt.size(40, 40)
-                                visible: false
-                            }
-
-                            MultiEffect {
-                                anchors.fill: restartIcon
-                                source: restartIcon
-                                colorization: 1.0
-                                colorizationColor: restartMouse.containsMouse ? popup.style.accent : popup.style.text
-                                opacity: restartMouse.containsMouse ? 1.0 : 0.85
-                            }
-
-                            MouseArea {
-                                id: restartMouse
-                                anchors.fill: parent
-                                enabled: mainRoot.interactive
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: popup.quickBar.resetCurrentPhase()
-                            }
+                            style: popup.style
+                            variant: "secondary"
+                            enabled: mainRoot.interactive
+                            iconSource: Qt.resolvedUrl("assets/restart.svg")
+                            iconSize: 20
+                            hoverFill: popup.style.controlHover
+                            textColor: restartBtn.hovered ? popup.style.accent : popup.style.text
+                            onClicked: popup.quickBar.resetCurrentPhase()
                         }
 
                         // Skip button
-                        Rectangle {
+                        PondButton {
+                            id: skipBtn
                             width: parent.btnWidth
-                            height: 40
-                            radius: 10
-                            color: skipMouse.containsMouse ? popup.style.controlHover : popup.style.drawerFill
-
-                            Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
-
-                            Image {
-                                id: skipIcon
-                                anchors.centerIn: parent
-                                width: 20
-                                height: 20
-                                source: Qt.resolvedUrl("assets/skip.svg")
-                                sourceSize: Qt.size(40, 40)
-                                visible: false
-                            }
-
-                            MultiEffect {
-                                anchors.fill: skipIcon
-                                source: skipIcon
-                                colorization: 1.0
-                                colorizationColor: skipMouse.containsMouse ? popup.style.accent : popup.style.text
-                                opacity: skipMouse.containsMouse ? 1.0 : 0.85
-                            }
-
-                            MouseArea {
-                                id: skipMouse
-                                anchors.fill: parent
-                                enabled: mainRoot.interactive
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: popup.quickBar.advancePhase(false)
-                            }
+                            style: popup.style
+                            variant: "secondary"
+                            enabled: mainRoot.interactive
+                            iconSource: Qt.resolvedUrl("assets/skip.svg")
+                            iconSize: 20
+                            hoverFill: popup.style.controlHover
+                            textColor: skipBtn.hovered ? popup.style.accent : popup.style.text
+                            onClicked: popup.quickBar.advancePhase(false)
                         }
                     }
                 }
@@ -349,29 +245,19 @@ BackdropPopup {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 6
 
-                        Image {
-                            id: shortBreakIcon
-                            width: 16
-                            height: 16
-                            source: Qt.resolvedUrl("assets/short-break.svg")
-                            sourceSize: Qt.size(32, 32)
-                            visible: false
-                        }
-
-                        MultiEffect {
-                            width: 16
-                            height: 16
+                        PondIcon {
                             anchors.verticalCenter: parent.verticalCenter
-                            source: shortBreakIcon
-                            colorization: 1.0
-                            colorizationColor: popup.style.text
+                            style: popup.style
+                            size: 16
+                            forceTint: true
+                            source: Qt.resolvedUrl("assets/short-break.svg")
                         }
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "Short Break"
                             font.family: popup.style.bodyFontFamily
-                            font.pixelSize: 12
+                            font.pixelSize: popup.style.fontCaption
                             color: popup.style.text
                         }
                     }
@@ -381,7 +267,7 @@ BackdropPopup {
                         anchors.verticalCenter: parent.verticalCenter
                         text: popup.quickBar.breakDuration + "m"
                         font.family: popup.style.bodyFontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: popup.style.fontCaption
                         color: popup.style.text
                         opacity: 0.58
                     }
@@ -397,29 +283,19 @@ BackdropPopup {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 6
 
-                        Image {
-                            id: longBreakIcon
-                            width: 16
-                            height: 16
-                            source: Qt.resolvedUrl("assets/long-break.svg")
-                            sourceSize: Qt.size(32, 32)
-                            visible: false
-                        }
-
-                        MultiEffect {
-                            width: 16
-                            height: 16
+                        PondIcon {
                             anchors.verticalCenter: parent.verticalCenter
-                            source: longBreakIcon
-                            colorization: 1.0
-                            colorizationColor: popup.style.text
+                            style: popup.style
+                            size: 16
+                            forceTint: true
+                            source: Qt.resolvedUrl("assets/long-break.svg")
                         }
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Long break"
+                            text: "Long Break"
                             font.family: popup.style.bodyFontFamily
-                            font.pixelSize: 12
+                            font.pixelSize: popup.style.fontCaption
                             color: popup.style.text
                         }
                     }
@@ -429,7 +305,7 @@ BackdropPopup {
                         anchors.verticalCenter: parent.verticalCenter
                         text: popup.quickBar.longBreakDuration + "m"
                         font.family: popup.style.bodyFontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: popup.style.fontCaption
                         color: popup.style.text
                         opacity: 0.58
                     }
@@ -449,7 +325,7 @@ BackdropPopup {
             property bool interactive: true
             property PondStyle style: popup.style
 
-            readonly property real naturalHeight: settingsCol.implicitHeight + 40
+            readonly property real naturalHeight: settingsCol.implicitHeight + popup.style.panelPadding * 2
             readonly property bool headerDividerVisible: false
 
             width: popup.style.panelWidth
@@ -458,15 +334,15 @@ BackdropPopup {
 
             Column {
                 id: settingsCol
-                x: 20
-                y: 20
-                width: settingsRoot.width - 40
-                spacing: 16
+                x: popup.style.panelPadding
+                y: popup.style.panelPadding
+                width: settingsRoot.width - popup.style.panelPadding * 2
+                spacing: popup.style.spaceLg
 
                 Text {
                     text: "Timer Settings"
                     font.family: popup.style.titleFontFamily
-                    font.pixelSize: 20
+                    font.pixelSize: popup.style.fontSectionTitle
                     color: popup.style.text
                 }
 
@@ -520,17 +396,16 @@ BackdropPopup {
                         style: popup.style
                         interactive: settingsRoot.interactive
                         label: "Session target"
-                        valueText: popup.quickBar.sessionTarget === 0 ? "∞" : (popup.quickBar.sessionTarget + "")
+                        valueText: popup.quickBar.sessionTarget === 0 ? "\u221e" : (popup.quickBar.sessionTarget + "")
                         onIncrement: popup.quickBar.adjustSetting("sessionTarget", 1, 0, 20)
                         onDecrement: popup.quickBar.adjustSetting("sessionTarget", -1, 0, 20)
                     }
                 }
 
                 // Divider between numeric settings and toggles
-                Rectangle {
+                PondDivider {
                     width: parent.width
-                    height: 1
-                    color: popup.style.sidebarDivider
+                    style: popup.style
                 }
 
                 // Toggle settings
@@ -603,46 +478,24 @@ BackdropPopup {
             anchors.verticalCenter: parent.verticalCenter
             text: sRow.label
             font.family: sRow.style.bodyFontFamily
-            font.pixelSize: 12
+            font.pixelSize: sRow.style.fontBody
             color: sRow.style.text
         }
 
         Row {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 4
+            spacing: sRow.style.spaceXs
 
-            Rectangle {
-                width: 28
-                height: 28
-                radius: 8
-                color: minusMouse.containsMouse ? sRow.style.controlHover : sRow.style.drawerFill
-
-                Image {
-                    id: minusIcon
-                    anchors.centerIn: parent
-                    width: 16
-                    height: 16
-                    source: Qt.resolvedUrl("assets/minus.svg")
-                    sourceSize: Qt.size(32, 32)
-                    visible: false
-                }
-
-                MultiEffect {
-                    anchors.fill: minusIcon
-                    source: minusIcon
-                    colorization: 1.0
-                    colorizationColor: sRow.style.text
-                }
-
-                MouseArea {
-                    id: minusMouse
-                    anchors.fill: parent
-                    enabled: sRow.interactive
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: sRow.decrement()
-                }
+            PondIconButton {
+                style: sRow.style
+                variant: "filled"
+                size: 28
+                iconSize: 16
+                forceTint: true
+                enabled: sRow.interactive
+                iconSource: Qt.resolvedUrl("assets/minus.svg")
+                onClicked: sRow.decrement()
             }
 
             Text {
@@ -651,41 +504,19 @@ BackdropPopup {
                 anchors.verticalCenter: parent.verticalCenter
                 text: sRow.valueText
                 font.family: sRow.style.bodyFontFamily
-                font.pixelSize: 12
+                font.pixelSize: sRow.style.fontBody
                 color: sRow.style.text
             }
 
-            Rectangle {
-                width: 28
-                height: 28
-                radius: 8
-                color: plusMouse.containsMouse ? sRow.style.controlHover : sRow.style.drawerFill
-
-                Image {
-                    id: plusIcon
-                    anchors.centerIn: parent
-                    width: 16
-                    height: 16
-                    source: Qt.resolvedUrl("assets/plus.svg")
-                    sourceSize: Qt.size(32, 32)
-                    visible: false
-                }
-
-                MultiEffect {
-                    anchors.fill: plusIcon
-                    source: plusIcon
-                    colorization: 1.0
-                    colorizationColor: sRow.style.text
-                }
-
-                MouseArea {
-                    id: plusMouse
-                    anchors.fill: parent
-                    enabled: sRow.interactive
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: sRow.increment()
-                }
+            PondIconButton {
+                style: sRow.style
+                variant: "filled"
+                size: 28
+                iconSize: 16
+                forceTint: true
+                enabled: sRow.interactive
+                iconSource: Qt.resolvedUrl("assets/plus.svg")
+                onClicked: sRow.increment()
             }
         }
     }
@@ -705,7 +536,7 @@ BackdropPopup {
             anchors.verticalCenter: parent.verticalCenter
             text: tRow.label
             font.family: tRow.style.bodyFontFamily
-            font.pixelSize: 12
+            font.pixelSize: tRow.style.fontBody
             color: tRow.style.text
         }
 

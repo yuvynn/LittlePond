@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Yasb
 import Yasb.Bar
+import Yasb.Common
 import Yasb.Themes
 import "../PondShared"
 
@@ -128,6 +129,8 @@ Item {
         wifiHoverRetained = false
         hoverHeightRetained = false
         displayedReveal = ""
+        if (collapsed)
+            osdOpen = false
     }
     onRequestedRevealChanged: Qt.callLater(syncReveal)
 
@@ -296,7 +299,7 @@ Item {
             bar.activePopup = ""
         if (!settingsWindow) {
             const screen = pondControls.Screen
-            const comp = Qt.createComponent(Qt.resolvedUrl("SettingsWindow.qml?rev=20261208_06"))
+            const comp = Qt.createComponent(Qt.resolvedUrl("SettingsWindow.qml?rev=20261210_03"))
             if (comp.status !== Component.Ready) {
                 console.warn("SettingsWindow load error:", comp.errorString())
                 return null
@@ -363,11 +366,18 @@ Item {
             bar.toggleCollapse()
     }
 
-    readonly property real targetHeight: style.lerp(expandedHeight, 168, heightProgress)
+    readonly property real baseTargetHeight: style.lerp(expandedHeight, 168, heightProgress)
+    property bool osdOpen: false
+    property real osdHeight: osdOpen ? 38 : 0
+    readonly property real osdGap: osdHeight > 0 ? 6 * (osdHeight / 38) : 0
+    readonly property real targetHeight: baseTargetHeight + osdHeight + osdGap
 
     Behavior on expandedHeight {
         enabled: pondControls.collapseProgress <= 0.001
         NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+    }
+    Behavior on osdHeight {
+        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
     }
 
     implicitWidth: cardWidth
@@ -375,10 +385,54 @@ Item {
     width: implicitWidth
     height: targetHeight
 
+    property bool osdReady: false
+    property string osdMode: "volume" // "volume" | "brightness"
+    property real osdLevel: 0
+    property bool osdMuted: false
+    property int lastKnownBrightness: -1
+
+    function cardShapes(): var {
+        const out = []
+        if (osdCard.visible && osdCard.height > 2) {
+            const p0 = osdCard.mapToItem(pondControls.bar, 0, 0)
+            out.push({
+                x: Math.round(p0.x),
+                y: Math.round(p0.y),
+                width: Math.round(osdCard.width),
+                height: Math.round(osdCard.height),
+                radius: Math.round(osdCard.radius)
+            })
+        }
+        const p1 = card.mapToItem(pondControls.bar, 0, 0)
+        out.push({
+            x: Math.round(p1.x),
+            y: Math.round(p1.y),
+            width: Math.round(card.width),
+            height: Math.round(card.height),
+            radius: Math.round(card.radius)
+        })
+        return out
+    }
+
+    function showOsd(mode: string, level: real, muted: bool) {
+        if (!osdReady || collapsed || collapseProgress > 0.01)
+            return
+        if (mode === "volume" && (soundOpen || inlineSlider.hovered))
+            return
+        if (mode === "brightness" && settingsOpen)
+            return
+        osdMode = mode
+        osdLevel = Math.max(0, Math.min(1, level))
+        osdMuted = muted
+        osdOpen = true
+        osdHideTimer.restart()
+    }
+
     Component.onCompleted: {
         ensureWifiPopup()
         ensureAudioPopup()
         ensureBluetoothPopup()
+        osdReadyTimer.restart()
     }
     Component.onDestruction: {
         if (wifiPopup) {
@@ -471,10 +525,60 @@ Item {
         screen: "active"
         onActivated: if ("hotkeyToggleRequested" in pondControls.bar) pondControls.bar.hotkeyToggleRequested("notifications")
     }
+    Hotkey {
+        keys: pondControls.isRecordingKeybind ? "" : (pondControls.activeKeybinds.obs || "")
+        screen: "active"
+        onActivated: if ("hotkeyToggleRequested" in pondControls.bar) pondControls.bar.hotkeyToggleRequested("obs")
+    }
+    Hotkey {
+        keys: pondControls.isRecordingKeybind ? "" : (pondControls.activeKeybinds.obsRecord || "")
+        screen: "active"
+        onActivated: if ("hotkeyToggleRequested" in pondControls.bar) pondControls.bar.hotkeyToggleRequested("obsRecord")
+    }
+    Hotkey {
+        keys: pondControls.isRecordingKeybind ? "" : (pondControls.activeKeybinds.obsStream || "")
+        screen: "active"
+        onActivated: if ("hotkeyToggleRequested" in pondControls.bar) pondControls.bar.hotkeyToggleRequested("obsStream")
+    }
+    Hotkey {
+        keys: pondControls.isRecordingKeybind ? "" : (pondControls.activeKeybinds.gpu || "")
+        screen: "active"
+        onActivated: if ("hotkeyToggleRequested" in pondControls.bar) pondControls.bar.hotkeyToggleRequested("gpu")
+    }
+    Hotkey {
+        keys: pondControls.isRecordingKeybind ? "" : (pondControls.activeKeybinds.todo || "")
+        screen: "active"
+        onActivated: if ("hotkeyToggleRequested" in pondControls.bar) pondControls.bar.hotkeyToggleRequested("todo")
+    }
 
     NetworkConnections { id: connections }
     WifiNetworks { id: wifi; watching: pondControls.wifiOpen }
-    AudioOutput { id: audio }
+    AudioOutput {
+        id: audio
+        onVolumeChanged: pondControls.showOsd("volume", audio.volume / 100, audio.muted)
+        onMutedChanged: pondControls.showOsd("volume", audio.volume / 100, audio.muted)
+    }
+    DisplayBrightness {
+        id: brightnessOsd
+        window: pondControls.Window.window
+        onBrightnessChanged: {
+            if (!brightnessOsd.available || brightnessOsd.brightness < 0)
+                return
+            const val = Math.round(brightnessOsd.brightness)
+            if (!pondControls.osdReady) {
+                pondControls.lastKnownBrightness = val
+                return
+            }
+            if (pondControls.lastKnownBrightness < 0) {
+                pondControls.lastKnownBrightness = val
+                return
+            }
+            if (val !== pondControls.lastKnownBrightness) {
+                pondControls.lastKnownBrightness = val
+                pondControls.showOsd("brightness", val / 100, false)
+            }
+        }
+    }
     AudioInput { id: mic }
     BluetoothMonitor { id: btMonitor; watching: pondControls.bluetoothOpen }
     NetworkTrafficMonitor {
@@ -532,15 +636,95 @@ Item {
         onTriggered: if (pondControls.requestedReveal === "") pondControls.hoverHeightRetained = false
     }
 
+    Timer {
+        id: osdReadyTimer
+        interval: 1000
+        onTriggered: {
+            brightnessOsd.refresh()
+            if (brightnessOsd.available && brightnessOsd.brightness >= 0)
+                pondControls.lastKnownBrightness = Math.round(brightnessOsd.brightness)
+            pondControls.osdReady = true
+        }
+    }
+
+    Timer {
+        id: brightnessPollTimer
+        interval: 400
+        repeat: true
+        running: pondControls.osdReady && !pondControls.settingsOpen && !pondControls.collapsed
+        onTriggered: brightnessOsd.refresh()
+    }
+
+    Timer {
+        id: osdHideTimer
+        interval: 1800
+        onTriggered: pondControls.osdOpen = false
+    }
+
+    // Inline OSD PondCard above PondControls (pushes widgets above upward cleanly)
     PondCard {
-        id: card
+        id: osdCard
 
         x: 0
         y: 0
         width: pondControls.cardWidth
-        height: parent.height
+        height: Math.round(pondControls.osdHeight)
+        visible: height > 2
+        opacity: Math.max(0, Math.min(1, pondControls.osdHeight / 38))
         style: pondControls.style
-        radius: pondControls.style.translucent ? pondControls.style.lerp(12, pondControls.style.cardRadius, pondControls.heightProgress) : pondControls.style.cardRadius
+        collapseWidthProgress: pondControls.widthProgress
+        radius: pondControls.style.translucent ? Math.min(height / 2, 16) : pondControls.style.cardRadius
+        interactiveHover: false
+
+        Image {
+            id: osdIcon
+            x: pondControls.widthProgress > 0.5 ? Math.round((parent.width - width) / 2) : 12
+            anchors.verticalCenter: parent.verticalCenter
+            width: 16
+            height: 16
+            source: Qt.resolvedUrl(
+                pondControls.osdMode === "brightness"
+                    ? "../PondShared/assets/brightness.svg"
+                    : (pondControls.osdMuted || pondControls.osdLevel <= 0.001
+                        ? "../PondShared/assets/volume-mute.svg"
+                        : "../PondShared/assets/sound.svg")
+            )
+            sourceSize: Qt.size(32, 32)
+        }
+
+        Row {
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 5
+            visible: pondControls.widthProgress < 0.35
+
+            Repeater {
+                model: 10
+                delegate: Rectangle {
+                    required property int index
+                    readonly property int filledDots: pondControls.osdMuted ? 0 : Math.round(pondControls.osdLevel * 10)
+                    width: 6
+                    height: 6
+                    radius: 3
+                    antialiasing: true
+                    color: pondControls.style.text
+                    opacity: index < filledDots ? 0.95 : 0.25
+                    Behavior on opacity { NumberAnimation { duration: 90 } }
+                }
+            }
+        }
+    }
+
+    PondCard {
+        id: card
+
+        x: 0
+        y: Math.round(pondControls.osdHeight + pondControls.osdGap)
+        width: pondControls.cardWidth
+        height: Math.round(pondControls.baseTargetHeight)
+        style: pondControls.style
+        collapseWidthProgress: pondControls.widthProgress
         contentClipped: false
 
         HoverHandler {
@@ -566,7 +750,7 @@ Item {
             opacity: pondControls.displayedReveal === "sound" ? 1 : 0
             onMoved: audio.setVolume(Math.round(value * 100))
 
-            Behavior on opacity { NumberAnimation { duration: 120 } }
+            Behavior on opacity { NumberAnimation { duration: pondControls.style.controlDuration; easing.type: Easing.OutCubic } }
         }
 
         // Wi-Fi Speed / Status metrics revealed on Wi-Fi hover
@@ -580,7 +764,9 @@ Item {
             visible: opacity > 0.001
             font.family: pondControls.style.bodyFontFamily
             font.weight: Font.Medium
-            font.pixelSize: 12
+            font.pixelSize: pondControls.style.fontCaption
+
+            Behavior on opacity { NumberAnimation { duration: pondControls.style.controlDuration; easing.type: Easing.OutCubic } }
         }
 
         Row {
@@ -593,7 +779,7 @@ Item {
                 && pondControls.collapseProgress <= 0.001 ? 1 : 0
             visible: opacity > 0.001
 
-            Behavior on opacity { NumberAnimation { duration: 120 } }
+            Behavior on opacity { NumberAnimation { duration: pondControls.style.controlDuration; easing.type: Easing.OutCubic } }
 
             Row {
                 spacing: 3
@@ -610,15 +796,16 @@ Item {
                     color: pondControls.style.text
                     font.family: pondControls.style.bodyFontFamily
                     font.weight: Font.Medium
-                    font.pixelSize: 11
+                    font.pixelSize: pondControls.style.fontSmall
                 }
             }
 
-            Rectangle {
-                width: 1
+            PondDivider {
+                style: pondControls.style
+                orientation: Qt.Vertical
                 height: 13
                 anchors.verticalCenter: parent.verticalCenter
-                color: pondControls.style.sidebarForeground
+                dividerColor: pondControls.style.sidebarForeground
                 opacity: 0.24
             }
 
@@ -637,7 +824,7 @@ Item {
                     color: pondControls.style.text
                     font.family: pondControls.style.bodyFontFamily
                     font.weight: Font.Medium
-                    font.pixelSize: 11
+                    font.pixelSize: pondControls.style.fontSmall
                 }
             }
         }
@@ -679,15 +866,15 @@ Item {
                 height: 40
 
                 Rectangle {
-                    readonly property real outerCorner: Math.max(4, card.radius - 4)
+                    readonly property real outerCorner: Math.max(pondControls.style.radiusXs, card.radius - 4)
                     anchors.fill: parent
-                    topLeftRadius: ctrlBtn.slot === 0 ? outerCorner : 4
-                    topRightRadius: ctrlBtn.isVert ? (ctrlBtn.slot === 0 ? outerCorner : 4) : (ctrlBtn.slot === 3 ? outerCorner : 4)
-                    bottomLeftRadius: ctrlBtn.isVert ? (ctrlBtn.slot === 3 ? outerCorner : 4) : (ctrlBtn.slot === 0 ? outerCorner : 4)
-                    bottomRightRadius: ctrlBtn.slot === 3 ? outerCorner : 4
+                    topLeftRadius: ctrlBtn.slot === 0 ? outerCorner : pondControls.style.radiusXs
+                    topRightRadius: ctrlBtn.isVert ? (ctrlBtn.slot === 0 ? outerCorner : pondControls.style.radiusXs) : (ctrlBtn.slot === 3 ? outerCorner : pondControls.style.radiusXs)
+                    bottomLeftRadius: ctrlBtn.isVert ? (ctrlBtn.slot === 3 ? outerCorner : pondControls.style.radiusXs) : (ctrlBtn.slot === 0 ? outerCorner : pondControls.style.radiusXs)
+                    bottomRightRadius: ctrlBtn.slot === 3 ? outerCorner : pondControls.style.radiusXs
                     color: ctrlBtn.selected ? pondControls.style.sidebarButtonSelected
                         : ctrlHover.hovered ? pondControls.style.sidebarButtonHover : pondControls.style.sidebarButtonRest
-                    Behavior on color { ColorAnimation { duration: 120 } }
+                    Behavior on color { ColorAnimation { duration: pondControls.style.controlDuration; easing.type: Easing.OutCubic } }
                 }
 
                 Image {

@@ -19,7 +19,7 @@ Item {
     signal backRequested
     signal closeAllRequested
 
-    implicitWidth: 580
+    implicitWidth: style.modalWidth
     implicitHeight: Math.min(contentHeight + 82, availableHeight)
     readonly property real contentHeight: 556
 
@@ -43,33 +43,13 @@ Item {
         }, probed)
     }
 
-    component PondShadow: Item {
-        id: shadowRoot
-        property real cornerRadius: 0
-        property var shadows: []
-        Repeater {
-            model: shadowRoot.shadows
-            delegate: RectangularShadow {
-                required property var modelData
-                anchors.fill: parent
-                offset: Qt.vector2d(modelData.x, modelData.y)
-                radius: shadowRoot.cornerRadius
-                blur: modelData.blur
-                spread: 0
-                color: Qt.rgba(0, 0, 0, modelData.alpha)
-                antialiasing: true
-                cached: false
-            }
-        }
-    }
-
     component InfoLabel: Text {
         id: lbl
         property real capY: 0
         y: capY - baselineOffset + metrics.capitalHeight
         textFormat: Text.PlainText
         font.family: root.style.bodyFontFamily
-        font.pixelSize: 11
+        font.pixelSize: root.style.fontSmall
         font.letterSpacing: 0.11
         color: Qt.alpha(root.style.text, 0.5)
         FontMetrics { id: metrics; font: lbl.font }
@@ -166,7 +146,7 @@ Item {
 
     PondShadow {
         anchors.fill: parent
-        cornerRadius: 32
+        cornerRadius: root.style.modalRadius
         shadows: root.style.frontShadows
     }
 
@@ -174,7 +154,7 @@ Item {
         anchors.fill: parent
         style: root.style
         modalMode: true
-        borderRadius: 32
+        borderRadius: root.style.modalRadius
     }
 
     // Prevent clicks inside modal from closing parent overlay
@@ -183,14 +163,9 @@ Item {
         acceptedButtons: Qt.AllButtons
     }
 
-    Text {
-        x: 30
-        y: 20
-        text: "Information"
-        color: root.style.text
-        font.family: root.style.titleFontFamily
-        font.pixelSize: 32
-        font.letterSpacing: -0.64
+    PondModalHeader {
+        style: root.style
+        title: "Information"
     }
 
     Flickable {
@@ -225,17 +200,17 @@ Item {
                     radius: 12
                     color: "transparent"
                     border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, 0.15)
+                    border.color: root.style.subtleBorder
 
                     InfoLabel {
                         x: 0
                         width: 24
                         capY: 8
                         text: String(specRow.index + 1)
-                        color: "#80ffffff"
+                        color: Qt.alpha(root.style.text, 0.5)
                         font.family: root.style.monoFontFamily
                         font.weight: Font.DemiBold
-                        font.pixelSize: 11
+                        font.pixelSize: root.style.fontSmall
                         font.letterSpacing: -0.22
                         horizontalAlignment: Text.AlignHCenter
                     }
@@ -266,28 +241,30 @@ Item {
                     HoverHandler { id: valHover }
                 }
 
-                Rectangle {
+                PondDivider {
                     visible: specRow.modelData.line > 0
                     y: specRow.modelData.line - specRow.modelData.y - 1
                     width: 520
-                    height: 1
-                    color: root.style.outline
+                    style: root.style
                 }
             }
         }
 
         // Open YASB Config Folder card (matching PondOS Manual card slot: x: 30, width: 520)
-        Rectangle {
-            x: 30
+        PondListRow {
+            x: root.style.modalContentPadding
             y: 376
             width: 520
-            height: 64
-            radius: 12
-            color: manualHover.hovered ? root.style.drawerRowHover : Qt.alpha(root.style.drawerRowHover, 0)
-            border.width: 1
-            border.color: root.style.outline
-
-            Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+            style: root.style
+            rowHeight: 64
+            rowRadius: root.style.rowRadius
+            bordered: true
+            restFill: Qt.alpha(root.style.drawerRowHover, 0)
+            hoverFill: root.style.drawerRowHover
+            onClicked: {
+                Qt.openUrlExternally("file:///" + FileStore.resolve(".").replace(/\\/g, "/"))
+                root.closeAllRequested()
+            }
 
             Image {
                 x: 20
@@ -314,16 +291,8 @@ Item {
                 capY: 28
                 text: "themes \u00b7 widgets \u00b7 config.yaml"
                 color: Qt.alpha(root.style.text, 0.45)
-                font.pixelSize: 12
+                font.pixelSize: root.style.fontCaption
                 font.letterSpacing: 0
-            }
-
-            HoverHandler { id: manualHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler {
-                onTapped: {
-                    Qt.openUrlExternally("file:///" + FileStore.resolve(".").replace(/\\/g, "/"))
-                    root.closeAllRequested()
-                }
             }
         }
 
@@ -448,7 +417,7 @@ Item {
                         PlusGlyph {
                             anchors.centerIn: parent
                             scale: contactDot.modelData.plus / 8
-                            ink: "#1d1d1d"
+                            ink: root.style.sidebarBackground
                         }
                     }
 

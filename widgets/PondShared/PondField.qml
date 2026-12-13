@@ -1,5 +1,7 @@
 import QtQuick
 
+// Shared text, password, and search input field.
+// Modifiers: `password`, `showSearchIcon`, `clearable`, `bordered`, `readOnly`.
 Rectangle {
     id: root
 
@@ -8,14 +10,20 @@ Rectangle {
     property string placeholderText: ""
     property bool password: false
     property bool revealed: false
-    property real rightPadding: password ? 52 : 14
+    property bool showSearchIcon: false
+    property bool clearable: false
+    property bool bordered: false
+    property real leftInset: showSearchIcon ? 42 : 14
+    property real rightPadding: password ? 52 : (clearable ? 44 : 14)
     property bool readOnly: false
     property bool highlighted: false
+    property int textPixelSize: style.fontBody
 
     readonly property bool hovered: fieldHover.hovered
     readonly property bool focused: editor.activeFocus
 
     signal accepted
+    signal cleared
 
     function focusEditor() {
         editor.forceActiveFocus(Qt.OtherFocusReason)
@@ -26,15 +34,31 @@ Rectangle {
     radius: style.rowRadius
     color: hovered || highlighted ? style.drawerHover
         : focused ? style.fieldFocus : style.drawerFill
-    border.width: 0
+    border.width: bordered ? 1 : 0
+    border.color: focused ? style.accent : style.outline
     antialiasing: true
 
     Behavior on color {
-        ColorAnimation { duration: root.style.controlDuration }
+        ColorAnimation { duration: root.style.controlDuration; easing.type: Easing.OutCubic }
+    }
+
+    PondIcon {
+        visible: root.showSearchIcon
+        x: 14
+        anchors.verticalCenter: parent.verticalCenter
+        style: root.style
+        size: 16
+        source: Qt.resolvedUrl("assets/search.svg")
+        tintColor: root.style.text
+        opacity: root.focused ? 0.85 : 0.45
+
+        Behavior on opacity {
+            NumberAnimation { duration: root.style.controlDuration; easing.type: Easing.OutCubic }
+        }
     }
 
     Text {
-        x: 14
+        x: root.leftInset
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width - x - root.rightPadding
         text: root.placeholderText
@@ -43,13 +67,13 @@ Rectangle {
         opacity: root.focused ? 0.3 : 0.5
         font.family: root.style.bodyFontFamily
         font.weight: Font.Medium
-        font.pixelSize: 13
+        font.pixelSize: root.textPixelSize
     }
 
     TextInput {
         id: editor
 
-        x: 14
+        x: root.leftInset
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width - x - root.rightPadding
         color: root.password && !root.revealed ? root.style.accent : root.style.text
@@ -57,7 +81,7 @@ Rectangle {
         selectedTextColor: root.style.text
         font.family: root.style.bodyFontFamily
         font.weight: Font.Medium
-        font.pixelSize: root.password && !root.revealed ? 12 : 13
+        font.pixelSize: root.password && !root.revealed ? root.style.fontCaption : root.textPixelSize
         font.letterSpacing: root.password && !root.revealed ? 2 : 0
         echoMode: root.password && !root.revealed ? TextInput.Password : TextInput.Normal
         passwordCharacter: "\u25a0"
@@ -76,21 +100,22 @@ Rectangle {
         onTapped: editor.forceActiveFocus(Qt.MouseFocusReason)
     }
 
+    // Password reveal button
     Item {
         id: eyeButton
 
         visible: root.password
         x: root.width - 36
-        y: 8
+        anchors.verticalCenter: parent.verticalCenter
         width: 28
         height: 28
         z: 2
 
         Rectangle {
             anchors.fill: parent
-            radius: Math.max(0, root.style.rowRadius - 8)
+            radius: root.style.radiusXs
             color: eyeHover.hovered ? root.style.controlHover : Qt.alpha(root.style.controlHover, 0)
-            Behavior on color { ColorAnimation { duration: root.style.controlDuration } }
+            Behavior on color { ColorAnimation { duration: root.style.controlDuration; easing.type: Easing.OutCubic } }
         }
 
         Image {
@@ -109,6 +134,46 @@ Rectangle {
 
         TapHandler {
             onTapped: root.revealed = !root.revealed
+        }
+    }
+
+    // Clear button (search modifier)
+    Item {
+        id: clearBtn
+
+        visible: root.clearable && !root.password && editor.text.length > 0
+        x: root.width - 36
+        anchors.verticalCenter: parent.verticalCenter
+        width: 28
+        height: 28
+        z: 2
+
+        Rectangle {
+            anchors.fill: parent
+            radius: root.style.radiusXs
+            color: clearHover.hovered ? root.style.controlHover : Qt.alpha(root.style.controlHover, 0)
+            Behavior on color { ColorAnimation { duration: root.style.controlDuration; easing.type: Easing.OutCubic } }
+        }
+
+        PondIcon {
+            anchors.centerIn: parent
+            style: root.style
+            size: 16
+            source: Qt.resolvedUrl("assets/wifi/close.svg")
+            tintColor: root.style.text
+            opacity: clearHover.hovered ? 1.0 : 0.65
+        }
+
+        HoverHandler {
+            id: clearHover
+            cursorShape: Qt.PointingHandCursor
+        }
+
+        TapHandler {
+            onTapped: {
+                editor.text = ""
+                root.cleared()
+            }
         }
     }
 }

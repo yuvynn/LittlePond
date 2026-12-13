@@ -35,7 +35,7 @@ Window {
     onRecordingHotkeyChanged: if (recordingChangeCallback) recordingChangeCallback(recordingHotkey)
 
     property bool opened: false
-    property string activePage: "" // "", "appearance", "wallpaper", "system", "keybinds", "information"
+    property string activePage: "" // "", "appearance", "wallpaper", "system", "keybinds", "widgets", "information"
     property int revealStep: -1
     property string pendingPowerAction: ""
     property bool infoProbedThisSession: false
@@ -75,6 +75,7 @@ Window {
         recordingActionId = ""
         revealStep = -1
         powerSession.refresh()
+        dndCenter.refresh()
         PowerModes.refresh()
         if (!PowerPlans.loading)
             PowerPlans.refresh()
@@ -138,6 +139,8 @@ Window {
             recordingActionId = ""
             keybindsSubPopupOpen = false
         }
+        if (activePage === "widgets" && win.barController && "refreshCustomWidgets" in win.barController)
+            win.barController.refreshCustomWidgets()
         win.update()
     }
 
@@ -211,7 +214,7 @@ Window {
         sequence: "Escape"
         enabled: win.visible && !win.recordingHotkey
         onActivated: {
-            if (win.activePage === "keybinds")
+            if (win.activePage === "keybinds" || win.activePage === "widgets")
                 win.activePage = "system"
             else if (win.activePage === "wallpaper")
                 win.activePage = "appearance"
@@ -641,9 +644,9 @@ Window {
         }
         property string pendingBalancedSource: ""
         readonly property var profiles: [
-            { id: "efficiency", name: "Eco", icon: "eco", accent: "#CBE25B" },
-            { id: "balanced", name: "Balanced", icon: "balanced", accent: "#D1C9FF" },
-            { id: "performance", name: "Performance", icon: "performance", accent: "#FFE51D" }
+            { id: "efficiency", name: "Eco", icon: "eco", accent: win.style.chargeGreen },
+            { id: "balanced", name: "Balanced", icon: "balanced", accent: win.style.balancedAccent },
+            { id: "performance", name: "Performance", icon: "performance", accent: win.style.lowAmber }
         ]
 
         function findPlanForProfile(id: string): var {
@@ -822,6 +825,7 @@ Window {
             if (win.activePage === "wallpaper") return wallpaperModalComp
             if (win.activePage === "system") return systemModalComp
             if (win.activePage === "keybinds") return keybindsModalComp
+            if (win.activePage === "widgets") return widgetsModalComp
             return null
         }
     }
@@ -930,19 +934,14 @@ Window {
                 anchors.fill: parent
                 style: win.style
                 modalMode: true
-                borderRadius: 32
+                borderRadius: win.style.modalRadius
             }
 
             MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
 
-            Text {
-                x: 30
-                y: 20
-                text: "Appearance"
-                color: win.style.text
-                font.family: win.style.titleFontFamily
-                font.pixelSize: 32
-                font.letterSpacing: -0.64
+            PondModalHeader {
+                style: win.style
+                title: "Appearance"
             }
 
             // 1. Theme Dial
@@ -1067,65 +1066,76 @@ Window {
             }
 
             Column {
-                x: 30
+                x: win.style.modalContentPadding
                 y: 376
-                width: appModal.width - 60
-                spacing: 8
+                width: appModal.width - win.style.modalContentPadding * 2
+                spacing: win.style.spaceSm
 
                 // Wallpaper navigation row (opens Wallpaper subpage)
-                Rectangle {
+                PondListRow {
                     width: parent.width
-                    height: 48
-                    radius: 12
-                    color: wpNavHover.hovered ? win.style.drawerRowHover : win.style.drawerFill
-                    antialiasing: true
-
-                    Behavior on color { ColorAnimation { duration: 100 } }
+                    style: win.style
+                    rowHeight: win.style.modalRowHeight
+                    bordered: true
+                    hoverFill: win.style.drawerRowHover
+                    onClicked: win.activePage = "wallpaper"
 
                     Text {
-                        x: 16
+                        x: win.style.modalRowPadding
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Wallpaper"
                         color: win.style.text
                         font.family: win.style.bodyFontFamily
                         font.weight: Font.Medium
-                        font.pixelSize: 14
+                        font.pixelSize: win.style.fontSubhead
                     }
 
-                    Text {
+                    Row {
                         anchors.right: parent.right
-                        anchors.rightMargin: 16
+                        anchors.rightMargin: win.style.modalRowPadding
                         anchors.verticalCenter: parent.verticalCenter
-                        text: (appModal.dynamicEnabled ? "Dynamic" : "Custom") + "  \u203A"
-                        color: win.style.text
-                        opacity: 0.65
-                        font.family: win.style.bodyFontFamily
-                        font.pixelSize: 14
-                    }
+                        spacing: 6
 
-                    HoverHandler { id: wpNavHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: win.activePage = "wallpaper" }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: appModal.dynamicEnabled ? "Dynamic" : "Custom"
+                            color: win.style.text
+                            opacity: 0.65
+                            font.family: win.style.bodyFontFamily
+                            font.pixelSize: win.style.fontSubhead
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "\u203A"
+                            color: win.style.text
+                            opacity: 0.65
+                            font.family: win.style.bodyFontFamily
+                            font.pixelSize: 18
+                        }
+                    }
                 }
 
                 // Screen brightness slider row
-                Rectangle {
+                PondListRow {
                     width: parent.width
-                    height: 54
-                    radius: 12
-                    color: win.style.drawerFill
-                    antialiasing: true
+                    style: win.style
+                    rowHeight: win.style.modalRowHeight
+                    bordered: true
+                    clickable: false
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 16
-                        anchors.rightMargin: 16
-                        spacing: 12
+                        anchors.leftMargin: win.style.modalRowPadding
+                        anchors.rightMargin: win.style.modalRowPadding
+                        spacing: win.style.spaceMd
 
-                        Image {
+                        PondIcon {
                             Layout.preferredWidth: 18
                             Layout.preferredHeight: 18
+                            style: win.style
+                            size: 18
                             source: Qt.resolvedUrl("../PondShared/assets/brightness.svg")
-                            sourceSize: Qt.size(36, 36)
                         }
 
                         Text {
@@ -1133,7 +1143,7 @@ Window {
                             color: win.style.text
                             font.family: win.style.bodyFontFamily
                             font.weight: Font.Medium
-                            font.pixelSize: 14
+                            font.pixelSize: win.style.fontSubhead
                         }
 
                         PondSlider {
@@ -1149,7 +1159,7 @@ Window {
                             color: win.style.text
                             opacity: 0.65
                             font.family: win.style.bodyFontFamily
-                            font.pixelSize: 13
+                            font.pixelSize: win.style.fontBody
                             Layout.minimumWidth: 34
                             horizontalAlignment: Text.AlignRight
                         }
@@ -1253,19 +1263,14 @@ Window {
                 anchors.fill: parent
                 style: win.style
                 modalMode: true
-                borderRadius: 32
+                borderRadius: win.style.modalRadius
             }
 
             MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
 
-            Text {
-                x: 30
-                y: 20
-                text: "Wallpaper"
-                color: win.style.text
-                font.family: win.style.titleFontFamily
-                font.pixelSize: 32
-                font.letterSpacing: -0.64
+            PondModalHeader {
+                style: win.style
+                title: "Wallpaper"
             }
 
             // Dedicated Dynamic Wallpaper row (preview + status + Figma interval-selector)
@@ -1291,11 +1296,11 @@ Window {
                 Rectangle {
                     id: dynamicBanner
                     anchors.fill: parent
-                    radius: 12
+                    radius: win.style.rowRadius
                     color: dynamicHover.hovered ? win.style.controlHover : win.style.drawerFill
                     antialiasing: true
 
-                    Behavior on color { ColorAnimation { duration: 100 } }
+                    Behavior on color { ColorAnimation { duration: win.style.controlDuration; easing.type: Easing.OutCubic } }
 
                     // Clickable left/background area selects Dynamic Wallpaper
                     MouseArea {
@@ -1395,69 +1400,26 @@ Window {
                         }
                     }
 
-                    // Dynamic Interval Selector (Figma 82:777 layout + PondOS Lock & sleep design system colors)
-                    Rectangle {
+                    // Dynamic Interval Selector (shared PondSegmentedControl)
+                    PondSegmentedControl {
                         id: intervalSelector
                         anchors.right: parent.right
-                        anchors.rightMargin: 12
+                        anchors.rightMargin: win.style.spaceMd
                         anchors.verticalCenter: parent.verticalCenter
-                        width: ivRow.implicitWidth + 2
-                        height: 34
-                        radius: 8
-                        color: "transparent"
-                        border.width: 1
-                        border.color: win.style.outline
-                        antialiasing: true
-
-                        // Absorb background clicks inside interval selector frame
-                        MouseArea { anchors.fill: parent; onClicked: {} }
-
-                        Row {
-                            id: ivRow
-                            x: 1
-                            y: 1
-                            spacing: 0
-
-                            Repeater {
-                                model: [1, 3, 5, 15, 30, 60]
-                                delegate: Rectangle {
-                                    id: ivSeg
-                                    required property int modelData
-                                    required property int index
-                                    readonly property bool active: wpModal.intervalMinutes === modelData
-
-                                    width: 40
-                                    height: 32
-                                    topLeftRadius: index === 0 ? 6 : 2
-                                    bottomLeftRadius: index === 0 ? 6 : 2
-                                    topRightRadius: index === 5 ? 6 : 2
-                                    bottomRightRadius: index === 5 ? 6 : 2
-                                    color: active
-                                        ? (ivSegHover.hovered ? win.style.controlHover : win.style.drawerFill)
-                                        : (ivSegHover.hovered ? win.style.drawerRowHover : "transparent")
-                                    antialiasing: true
-
-                                    Behavior on color { ColorAnimation { duration: 100 } }
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: `${ivSeg.modelData}m`
-                                        color: win.style.text
-                                        opacity: ivSeg.active ? 1.0 : (ivSegHover.hovered ? 0.85 : 0.55)
-                                        font.family: win.style.bodyFontFamily
-                                        font.weight: ivSeg.active ? Font.Medium : Font.Normal
-                                        font.pixelSize: 12
-                                    }
-
-                                    HoverHandler { id: ivSegHover; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler {
-                                        onTapped: {
-                                            if (win.barController && "setWallpaperInterval" in win.barController)
-                                                win.barController.setWallpaperInterval(ivSeg.modelData)
-                                        }
-                                    }
-                                }
-                            }
+                        style: win.style
+                        segmentWidth: 40
+                        model: [
+                            { label: "1m", val: 1 },
+                            { label: "3m", val: 3 },
+                            { label: "5m", val: 5 },
+                            { label: "15m", val: 15 },
+                            { label: "30m", val: 30 },
+                            { label: "60m", val: 60 }
+                        ]
+                        currentIndex: Math.max(0, [1, 3, 5, 15, 30, 60].indexOf(wpModal.intervalMinutes))
+                        onSelected: (index, item) => {
+                            if (win.barController && "setWallpaperInterval" in win.barController)
+                                win.barController.setWallpaperInterval(item.val)
                         }
                     }
                 }
@@ -1697,33 +1659,10 @@ Window {
                 }
             }
 
-            // Outer modal-edge scrollbar (matches PondOS ModalScrollBar)
-            ScrollBar {
-                id: wpModalScrollBar
-                x: wpModal.width - 6
-                y: 30
-                z: 2
-                width: 4
-                height: wpModal.height - 60
-                padding: 0
-                orientation: Qt.Vertical
-                size: wpGrid.visibleArea.heightRatio
-                visible: size < 1
-                background: Item {}
-                contentItem: Rectangle {
-                    implicitWidth: 4
-                    radius: 2
-                    color: Qt.alpha(win.style.text, wpModalScrollBar.pressed ? 0.28 : 0.12)
-                }
-                Binding on position {
-                    value: wpGrid.visibleArea.yPosition
-                    when: !wpModalScrollBar.pressed
-                    restoreMode: Binding.RestoreNone
-                }
-                onPositionChanged: {
-                    if (pressed && size > 0)
-                        wpGrid.contentY = wpGrid.originY - wpGrid.topMargin + position * wpGrid.height / size
-                }
+            // Outer modal-edge scrollbar (shared PondScrollBar)
+            PondScrollBar {
+                style: win.style
+                flickable: wpGrid
             }
 
             PondCloseButton {
@@ -1737,181 +1676,16 @@ Window {
         }
     }
 
-    // Modal 3: Bluetooth Modal
-    Component {
-        id: bluetoothModalComp
-
-        Item {
-            implicitWidth: 580
-            implicitHeight: Math.min(480, Math.max(240, win.height - 70))
-            scale: Math.min(1, (win.width - 60) / implicitWidth)
-
-            PondPanelSurface {
-                anchors.fill: parent
-                style: win.style
-                modalMode: true
-                borderRadius: 32
-            }
-
-            MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
-
-            Text {
-                x: 30
-                y: 20
-                text: "Bluetooth"
-                color: win.style.text
-                font.family: win.style.titleFontFamily
-                font.pixelSize: 32
-            }
-
-            PondToggle {
-                x: 496
-                y: 24
-                style: win.style
-                checked: win.bt ? win.bt.radioOn : false
-                onToggled: checked => {
-                    if (win.bt)
-                        win.bt.setRadio(checked)
-                }
-            }
-
-            ListView {
-                x: 30
-                y: 84
-                width: 520
-                height: parent.height - 140
-                clip: true
-                spacing: 6
-                visible: win.bt ? win.bt.radioOn : false
-                model: win.bt ? win.bt.devices : []
-                ScrollBar.vertical: ScrollBar {}
-
-                delegate: Rectangle {
-                    id: btRow
-                    required property string name
-                    required property string address
-                    required property bool connected
-                    required property bool canConnect
-                    required property int battery
-
-                    width: ListView.view.width
-                    height: 48
-                    radius: 12
-                    color: btHover.hovered ? win.style.drawerRowHover : win.style.drawerFill
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 14
-                        anchors.rightMargin: 14
-                        spacing: 10
-
-                        Image {
-                            Layout.preferredWidth: 18
-                            Layout.preferredHeight: 18
-                            source: Qt.resolvedUrl("../PondShared/assets/bluetooth/bluetooth.svg")
-                            sourceSize: Qt.size(36, 36)
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: btRow.name
-                            elide: Text.ElideRight
-                            color: win.style.text
-                            font.family: win.style.bodyFontFamily
-                            font.weight: Font.Medium
-                            font.pixelSize: 14
-                        }
-
-                        Text {
-                            visible: btRow.connected && btRow.battery >= 0
-                            text: `${btRow.battery}%`
-                            color: win.style.accent
-                            font.family: win.style.monoFontFamily
-                            font.pixelSize: 12
-                        }
-
-                        Text {
-                            text: btRow.connected ? "Connected" : (btRow.canConnect ? "Connect" : "Paired")
-                            color: btRow.connected ? win.style.accent : win.style.text
-                            opacity: btRow.connected ? 1 : 0.6
-                            font.family: win.style.bodyFontFamily
-                            font.pixelSize: 13
-                        }
-                    }
-
-                    HoverHandler { id: btHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        onTapped: {
-                            if (!win.bt)
-                                return
-                            if (btRow.connected)
-                                win.bt.disconnectDevice(btRow.address)
-                            else if (btRow.canConnect)
-                                win.bt.connectDevice(btRow.address)
-                        }
-                    }
-                }
-            }
-
-            Text {
-                anchors.centerIn: parent
-                visible: !(win.bt ? win.bt.radioOn : false)
-                text: "Bluetooth is turned off"
-                color: win.style.text
-                opacity: 0.55
-                font.family: win.style.bodyFontFamily
-                font.pixelSize: 14
-            }
-
-            Rectangle {
-                x: 30
-                y: parent.height - 48
-                width: 520
-                height: 36
-                radius: 10
-                color: btWinHover.hovered ? win.style.drawerHover : win.style.drawerFill
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "Open Windows Bluetooth Settings"
-                    color: win.style.text
-                    font.family: win.style.bodyFontFamily
-                    font.pixelSize: 13
-                }
-
-                HoverHandler { id: btWinHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler {
-                    onTapped: {
-                        Qt.openUrlExternally("ms-settings:bluetooth")
-                        win.dismissOverlay("")
-                    }
-                }
-            }
-
-            PondCloseButton {
-                style: win.style
-                x: parent.width - 20
-                y: -13
-                z: 5
-                accessibleLabel: "Back to settings"
-                onClicked: win.activePage = ""
-            }
-        }
-    }
-
-    // Modal 4: System Modal
+    // Modal 3: System Modal (standardized 30px modalContentPadding, shared PondListRow & PondSegmentedControl)
     Component {
         id: systemModalComp
 
         Item {
-            implicitWidth: 580
-            implicitHeight: Math.min(82 + sysCol.implicitHeight + 20, Math.max(240, win.height - 70))
+            id: sysModal
+            implicitWidth: win.style.modalWidth
+            implicitHeight: Math.min(82 + sysCol.implicitHeight + win.style.modalContentPadding, Math.max(240, win.height - 70))
             scale: Math.min(1, (win.width - 60) / implicitWidth)
 
-            readonly property int modalPad: 20
-            readonly property int modalRad: 32
-            readonly property int rowWidth: 540
-            readonly property int rowRadius: Math.max(0, modalRad - modalPad)
             readonly property var shortcuts: [
                 { title: "Display Settings", uri: "ms-settings:display" },
                 { title: "Sound Settings", uri: "ms-settings:sound" },
@@ -1924,49 +1698,44 @@ Window {
                 anchors.fill: parent
                 style: win.style
                 modalMode: true
-                borderRadius: 32
+                borderRadius: win.style.modalRadius
             }
 
             MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
 
-            Text {
-                x: 20
-                y: 20
-                text: "System"
-                color: win.style.text
-                font.family: win.style.titleFontFamily
-                font.pixelSize: 32
+            PondModalHeader {
+                style: win.style
+                title: "System"
             }
 
             Column {
                 id: sysCol
-                x: 20
+                x: win.style.modalContentPadding
                 y: 82
-                width: 540
-                spacing: 10
+                width: sysModal.implicitWidth - win.style.modalContentPadding * 2
+                spacing: win.style.spaceSm
 
                 // Do Not Disturb row
-                Rectangle {
+                PondListRow {
                     width: sysCol.width
-                    height: 52
-                    radius: parent.parent.rowRadius
-                    color: win.style.drawerFill
-                    border.width: 1
-                    border.color: win.style.outline
+                    style: win.style
+                    rowHeight: win.style.modalRowHeight
+                    bordered: true
+                    clickable: false
 
                     Text {
-                        x: 16
+                        x: win.style.modalRowPadding
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Do Not Disturb"
                         color: win.style.text
                         font.family: win.style.bodyFontFamily
                         font.weight: Font.Medium
-                        font.pixelSize: 14
+                        font.pixelSize: win.style.fontSubhead
                     }
 
                     PondToggle {
                         anchors.right: parent.right
-                        anchors.rightMargin: 16
+                        anchors.rightMargin: win.style.modalRowPadding
                         anchors.verticalCenter: parent.verticalCenter
                         style: win.style
                         checked: dndCenter.doNotDisturbAvailable
@@ -1982,116 +1751,69 @@ Window {
                     }
                 }
 
-                // Time Format row (12h / 24h segmented control)
-                Rectangle {
+                // Time Format row (12h / 24h shared segmented control)
+                PondListRow {
+                    id: timeFormatRow
                     readonly property bool is24h: win.barController && ("clockHour24" in win.barController)
                         ? !!win.barController.clockHour24
                         : false
 
                     width: sysCol.width
-                    height: 52
-                    radius: parent.parent.rowRadius
-                    color: win.style.drawerFill
-                    border.width: 1
-                    border.color: win.style.outline
+                    style: win.style
+                    rowHeight: win.style.modalRowHeight
+                    bordered: true
+                    clickable: false
 
                     Text {
-                        x: 16
+                        x: win.style.modalRowPadding
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Time Format"
                         color: win.style.text
                         font.family: win.style.bodyFontFamily
                         font.weight: Font.Medium
-                        font.pixelSize: 14
+                        font.pixelSize: win.style.fontSubhead
                     }
 
-                    Rectangle {
+                    PondSegmentedControl {
                         anchors.right: parent.right
-                        anchors.rightMargin: 12
+                        anchors.rightMargin: win.style.spaceMd
                         anchors.verticalCenter: parent.verticalCenter
-                        width: tfRow.implicitWidth + 2
-                        height: 34
-                        radius: 8
-                        color: "transparent"
-                        border.width: 1
-                        border.color: win.style.outline
-                        antialiasing: true
-
-                        Row {
-                            id: tfRow
-                            x: 1
-                            y: 1
-                            spacing: 0
-
-                            Repeater {
-                                model: [
-                                    { label: "12h", val: false },
-                                    { label: "24h", val: true }
-                                ]
-                                delegate: Rectangle {
-                                    id: tfSeg
-                                    required property var modelData
-                                    required property int index
-                                    readonly property bool active: parent.parent.parent.is24h === modelData.val
-
-                                    width: 48
-                                    height: 32
-                                    topLeftRadius: index === 0 ? 6 : 2
-                                    bottomLeftRadius: index === 0 ? 6 : 2
-                                    topRightRadius: index === 1 ? 6 : 2
-                                    bottomRightRadius: index === 1 ? 6 : 2
-                                    color: active
-                                        ? (tfHover.hovered ? win.style.controlHover : win.style.drawerFill)
-                                        : (tfHover.hovered ? win.style.drawerRowHover : "transparent")
-                                    antialiasing: true
-
-                                    Behavior on color { ColorAnimation { duration: 100 } }
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: tfSeg.modelData.label
-                                        color: win.style.text
-                                        opacity: tfSeg.active ? 1.0 : (tfHover.hovered ? 0.85 : 0.55)
-                                        font.family: win.style.bodyFontFamily
-                                        font.weight: tfSeg.active ? Font.Medium : Font.Normal
-                                        font.pixelSize: 12
-                                    }
-
-                                    HoverHandler { id: tfHover; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler {
-                                        onTapped: {
-                                            if (win.barController && "setClockHour24" in win.barController)
-                                                win.barController.setClockHour24(tfSeg.modelData.val)
-                                        }
-                                    }
-                                }
-                            }
+                        style: win.style
+                        segmentWidth: 48
+                        model: [
+                            { label: "12h", val: false },
+                            { label: "24h", val: true }
+                        ]
+                        currentIndex: timeFormatRow.is24h ? 1 : 0
+                        onSelected: (index, item) => {
+                            if (win.barController && "setClockHour24" in win.barController)
+                                win.barController.setClockHour24(item.val)
                         }
                     }
                 }
 
-                // Keybinds subpage navigation row (matches PondOS System modal)
-                Rectangle {
+                // Keybinds subpage navigation row
+                PondListRow {
                     width: sysCol.width
-                    height: 52
-                    radius: parent.parent.rowRadius
-                    color: kbNavHover.hovered ? win.style.drawerRowHover : win.style.drawerFill
-                    border.width: 1
-                    border.color: win.style.outline
+                    style: win.style
+                    rowHeight: win.style.modalRowHeight
+                    bordered: true
+                    hoverFill: win.style.drawerRowHover
+                    onClicked: win.activePage = "keybinds"
 
                     Text {
-                        x: 16
+                        x: win.style.modalRowPadding
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Keybinds"
                         color: win.style.text
                         font.family: win.style.bodyFontFamily
                         font.weight: Font.Medium
-                        font.pixelSize: 14
+                        font.pixelSize: win.style.fontSubhead
                     }
 
                     Text {
                         anchors.right: parent.right
-                        anchors.rightMargin: 16
+                        anchors.rightMargin: win.style.modalRowPadding
                         anchors.verticalCenter: parent.verticalCenter
                         text: "\u203A"
                         color: win.style.text
@@ -2099,39 +1821,62 @@ Window {
                         font.family: win.style.bodyFontFamily
                         font.pixelSize: 18
                     }
+                }
 
-                    HoverHandler { id: kbNavHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: win.activePage = "keybinds" }
+                // Widgets subpage navigation row
+                PondListRow {
+                    width: sysCol.width
+                    style: win.style
+                    rowHeight: win.style.modalRowHeight
+                    bordered: true
+                    hoverFill: win.style.drawerRowHover
+                    onClicked: win.activePage = "widgets"
+
+                    Text {
+                        x: win.style.modalRowPadding
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Widgets"
+                        color: win.style.text
+                        font.family: win.style.bodyFontFamily
+                        font.weight: Font.Medium
+                        font.pixelSize: win.style.fontSubhead
+                    }
+
+                    Text {
+                        anchors.right: parent.right
+                        anchors.rightMargin: win.style.modalRowPadding
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "\u203A"
+                        color: win.style.text
+                        opacity: 0.65
+                        font.family: win.style.bodyFontFamily
+                        font.pixelSize: 18
+                    }
                 }
 
                 Repeater {
-                    model: shortcuts
-                    delegate: Rectangle {
+                    model: sysModal.shortcuts
+                    delegate: PondListRow {
                         id: scRow
                         required property var modelData
                         width: sysCol.width
-                        height: 48
-                        radius: 12
-                        color: scHover.hovered ? win.style.drawerRowHover : win.style.drawerFill
-                        border.width: 1
-                        border.color: win.style.outline
+                        style: win.style
+                        rowHeight: win.style.modalCompactRowHeight
+                        bordered: true
+                        hoverFill: win.style.drawerRowHover
+                        onClicked: {
+                            Qt.openUrlExternally(scRow.modelData.uri)
+                            win.dismissOverlay("")
+                        }
 
                         Text {
-                            x: 16
+                            x: win.style.modalRowPadding
                             anchors.verticalCenter: parent.verticalCenter
                             text: scRow.modelData.title
                             color: win.style.text
                             font.family: win.style.bodyFontFamily
                             font.weight: Font.Medium
-                            font.pixelSize: 14
-                        }
-
-                        HoverHandler { id: scHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler {
-                            onTapped: {
-                                Qt.openUrlExternally(scRow.modelData.uri)
-                                win.dismissOverlay("")
-                            }
+                            font.pixelSize: win.style.fontSubhead
                         }
                     }
                 }
@@ -2198,7 +1943,12 @@ Window {
                         { id: "clock", label: "Open Clock & Calendar" },
                         { id: "battery", label: "Open Battery & Power" },
                         { id: "weather", label: "Open Weather" },
-                        { id: "notifications", label: "Open Notifications" }
+                        { id: "notifications", label: "Open Notifications" },
+                        { id: "obs", label: "Open OBS Studio" },
+                        { id: "obsRecord", label: "Toggle OBS Recording" },
+                        { id: "obsStream", label: "Toggle OBS Streaming" },
+                        { id: "gpu", label: "Open GPU Monitor" },
+                        { id: "todo", label: "Open Todo List" }
                     ]
                 }
             ]
@@ -2455,128 +2205,43 @@ Window {
                 }
             }
 
-            component ModalPill: Rectangle {
-                id: pillBtn
-                property string labelText: ""
-                property bool primary: false
-                property bool enabledState: true
-                signal clicked()
-
-                height: 48
-                radius: 24
-                color: primary
-                    ? (pillHover.hovered && enabledState ? Qt.lighter(win.style.accent, 1.06) : win.style.accent)
-                    : (pillHover.hovered && enabledState ? win.style.controlHover : win.style.drawerFill)
-                opacity: enabledState ? 1.0 : 0.4
-                antialiasing: true
-
-                Behavior on color { ColorAnimation { duration: 100 } }
-
-                Text {
-                    anchors.centerIn: parent
-                    visible: pillBtn.labelText !== ""
-                    text: pillBtn.labelText
-                    color: pillBtn.primary ? win.style.accentText : win.style.text
-                    font.family: win.style.bodyFontFamily
-                    font.weight: Font.Medium
-                    font.pixelSize: 15
-                }
-
-                HoverHandler {
-                    id: pillHover
-                    enabled: pillBtn.enabledState
-                    cursorShape: Qt.PointingHandCursor
-                }
-                TapHandler {
-                    enabled: pillBtn.enabledState
-                    onTapped: pillBtn.clicked()
-                }
-            }
-
             PondPanelSurface {
                 anchors.fill: parent
                 style: win.style
                 modalMode: true
-                borderRadius: 32
+                borderRadius: win.style.modalRadius
             }
+
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
 
             Keys.onEscapePressed: event => {
                 if (kbModal.popupOpen) {
                     kbModal.dismissPopups()
                     event.accepted = true
-                } else if (kbSearchInput.text.length > 0) {
-                    kbSearchInput.clear()
+                } else if (kbSearchField.text.length > 0) {
+                    kbSearchField.text = ""
                     event.accepted = true
                 }
             }
 
-            Text {
-                x: 30
-                y: 20
-                text: "Keybinds"
-                color: win.style.text
-                font.family: win.style.titleFontFamily
-                font.pixelSize: 32
-            }
+            PondModalHeader {
+                style: win.style
+                title: "Keybinds"
 
-            // Reset button (matches PondOS Keybinds Reset button)
-            Rectangle {
-                x: kbModal.width - 190
-                y: 21
-                width: 76
-                height: 40
-                radius: 8
-                enabled: !kbModal.popupOpen
-                color: resetAllHover.hovered ? win.style.drawerRowHover : "transparent"
-                border.width: resetAllHover.hovered ? 0 : 1
-                border.color: win.style.outline
-                antialiasing: true
-
-                Behavior on color { ColorAnimation { duration: 100 } }
-
-                Text {
-                    anchors.centerIn: parent
+                PondButton {
+                    style: win.style
+                    variant: "compact"
                     text: "Reset"
-                    color: win.style.text
-                    opacity: resetAllHover.hovered ? 1.0 : 0.5
-                    font.family: win.style.bodyFontFamily
-                    font.weight: Font.DemiBold
-                    font.pixelSize: 10
-                    font.letterSpacing: 0.1
+                    enabled: !kbModal.popupOpen
+                    onClicked: kbModal.openResetConfirm()
                 }
 
-                HoverHandler { id: resetAllHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: kbModal.openResetConfirm() }
-            }
-
-            // Save button (reloads YASB bar so updated Hotkey bindings take effect immediately)
-            Rectangle {
-                x: kbModal.width - 106
-                y: 21
-                width: 76
-                height: 40
-                radius: 8
-                enabled: !kbModal.popupOpen
-                color: saveAllHover.hovered ? win.style.accent : Qt.alpha(win.style.accent, 0.16)
-                border.width: saveAllHover.hovered ? 0 : 1
-                border.color: Qt.alpha(win.style.accent, 0.35)
-                antialiasing: true
-
-                Behavior on color { ColorAnimation { duration: 100 } }
-
-                Text {
-                    anchors.centerIn: parent
+                PondButton {
+                    style: win.style
+                    variant: "compactAccent"
                     text: "Save"
-                    color: saveAllHover.hovered ? win.style.accentText : win.style.accent
-                    font.family: win.style.bodyFontFamily
-                    font.weight: Font.DemiBold
-                    font.pixelSize: 10
-                    font.letterSpacing: 0.1
-                }
-
-                HoverHandler { id: saveAllHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler {
-                    onTapped: {
+                    enabled: !kbModal.popupOpen
+                    onClicked: {
                         const ctrl = win.barController
                         win.dismissOverlay("")
                         if (ctrl && "context" in ctrl && ctrl.context)
@@ -2585,132 +2250,28 @@ Window {
                 }
             }
 
-            // Search bar (no outline on focus, purple caret, clear button when non-empty)
-            Rectangle {
-                id: kbSearchBox
-                x: 30
+            // Shared PondField search bar (standardized 44px height, 12px radius, 13px font)
+            PondField {
+                id: kbSearchField
+                x: win.style.modalContentPadding
                 y: 82
-                width: kbModal.width - 60
-                height: 51
-                radius: 12
+                width: kbModal.width - win.style.modalContentPadding * 2
+                style: win.style
+                showSearchIcon: true
+                clearable: true
                 enabled: !kbModal.popupOpen
-                color: kbSearchInput.activeFocus && !clearSearchHover.hovered ? win.style.controlHover : win.style.drawerFill
-                border.width: 0
-                antialiasing: true
-
-                Behavior on color { ColorAnimation { duration: 100 } }
-
-                HoverHandler { cursorShape: Qt.IBeamCursor }
-                TapHandler { onTapped: kbSearchInput.forceActiveFocus(Qt.MouseFocusReason) }
-
-                Text {
-                    x: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: kbSearchInput.text.length === 0
-                    text: "Search keybinds"
-                    color: win.style.text
-                    opacity: 0.28
-                    font.family: win.style.bodyFontFamily
-                    font.pixelSize: 15
-                }
-
-                TextInput {
-                    id: kbSearchInput
-                    x: 20
-                    width: parent.width - 76
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: win.style.text
-                    selectionColor: win.style.accentText
-                    selectedTextColor: win.style.text
-                    font.family: win.style.bodyFontFamily
-                    font.pixelSize: 15
-                    clip: true
-                    onTextChanged: kbModal.searchQuery = text
-                    Keys.onEscapePressed: event => {
-                        if (text.length > 0) {
-                            clear()
-                            event.accepted = true
-                        }
-                    }
-
-                    cursorDelegate: Rectangle {
-                        id: searchCaret
-                        width: 1
-                        color: win.style.accent
-                        Timer {
-                            running: kbSearchInput.cursorVisible
-                            repeat: true
-                            interval: Math.max(250, Qt.styleHints.cursorFlashTime / 2)
-                            onRunningChanged: searchCaret.opacity = 1
-                            onTriggered: searchCaret.opacity = 1 - searchCaret.opacity
-                        }
-                    }
-                }
-
-                Image {
-                    id: kbSearchIcon
-                    x: parent.width - 36
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 20
-                    height: 20
-                    source: Qt.resolvedUrl("../PondShared/assets/search.svg")
-                    sourceSize: Qt.size(40, 40)
-                    visible: false
-                }
-
-                MultiEffect {
-                    anchors.fill: kbSearchIcon
-                    source: kbSearchIcon
-                    visible: kbSearchInput.text.length === 0
-                    colorization: 1.0
-                    colorizationColor: win.style.text
-                    opacity: 0.55
-                }
-
-                Rectangle {
-                    x: parent.width - 46
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 40
-                    height: 40
-                    radius: 4
-                    visible: kbSearchInput.text.length > 0
-                    color: clearSearchHover.hovered ? win.style.drawerRowHover : "transparent"
-
-                    Image {
-                        id: kbClearIcon
-                        anchors.centerIn: parent
-                        width: 20
-                        height: 20
-                        source: Qt.resolvedUrl("../PondShared/assets/wifi/close.svg")
-                        sourceSize: Qt.size(40, 40)
-                        visible: false
-                    }
-
-                    MultiEffect {
-                        anchors.fill: kbClearIcon
-                        source: kbClearIcon
-                        colorization: 1.0
-                        colorizationColor: win.style.text
-                        opacity: clearSearchHover.hovered ? 1.0 : 0.85
-                    }
-
-                    HoverHandler { id: clearSearchHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        onTapped: {
-                            kbSearchInput.clear()
-                            kbSearchInput.forceActiveFocus(Qt.MouseFocusReason)
-                        }
-                    }
-                }
+                placeholderText: "Search keybinds"
+                onTextChanged: kbModal.searchQuery = text
+                onCleared: kbSearchField.focusEditor()
             }
 
             ListView {
                 id: kbList
-                x: 16
-                y: 143
-                width: kbModal.width - 32
-                height: kbModal.height - 155
-                bottomMargin: 12
+                x: win.style.modalRowPadding
+                y: 138
+                width: kbModal.width - win.style.modalRowPadding * 2
+                height: kbModal.height - 150
+                bottomMargin: win.style.spaceMd
                 clip: true
                 enabled: !kbModal.popupOpen
                 boundsBehavior: Flickable.StopAtBounds
@@ -2722,61 +2283,62 @@ Window {
                     required property int index
 
                     width: kbList.width
-                    height: modelData.header ? (index > 0 ? 60 : 50) : 56
+                    height: modelData.header ? (index > 0 ? 58 : 48) : win.style.modalRowHeight
 
                     Text {
                         visible: !!kbListRow.modelData.header
-                        x: 20
+                        x: win.style.modalContentPadding - win.style.modalRowPadding
                         anchors.baseline: parent.bottom
-                        anchors.baselineOffset: -16
+                        anchors.baselineOffset: -14
                         text: kbListRow.modelData.title || ""
                         color: win.style.text
                         font.family: win.style.titleFontFamily
-                        font.pixelSize: 20
+                        font.pixelSize: win.style.fontSectionTitle
                     }
 
-                    Rectangle {
+                    PondListRow {
                         id: kbRowCard
                         visible: !kbListRow.modelData.header
                         anchors.fill: parent
-                        radius: 12
-                        color: kbRowHover.hovered ? win.style.drawerRowHover : "transparent"
+                        style: win.style
+                        rowHeight: win.style.modalRowHeight
+                        rowRadius: win.style.rowRadius
+                        onClicked: kbModal.openRecorder(kbRowCard.actionId, kbListRow.modelData.label || "")
 
                         readonly property string actionId: kbListRow.modelData.id || ""
                         readonly property string currentCombo: (win.keybinds && actionId in win.keybinds) ? (win.keybinds[actionId] || "") : ""
                         readonly property var tokens: kbModal.tokensFor(currentCombo)
 
-                        Behavior on color { ColorAnimation { duration: 100 } }
-
                         Text {
-                            x: 20
-                            width: Math.max(0, (kbRowCard.tokens.length > 0 ? kbKeysRow.x : unassignedText.x) - 40)
+                            x: win.style.modalContentPadding - win.style.modalRowPadding
+                            width: Math.max(0, (kbRowCard.tokens.length > 0 ? kbKeysRow.x : unassignedText.x) - x - win.style.spaceMd)
                             anchors.verticalCenter: parent.verticalCenter
                             elide: Text.ElideRight
                             text: kbListRow.modelData.label || ""
                             color: win.style.text
-                            opacity: 0.7
+                            opacity: 0.78
                             font.family: win.style.bodyFontFamily
-                            font.pixelSize: 15
+                            font.weight: Font.Medium
+                            font.pixelSize: win.style.fontSubhead
                         }
 
                         Text {
                             id: unassignedText
                             anchors.right: parent.right
-                            anchors.rightMargin: 16
+                            anchors.rightMargin: win.style.modalRowPadding
                             anchors.verticalCenter: parent.verticalCenter
                             visible: kbRowCard.tokens.length === 0
                             text: "Unassigned"
                             color: win.style.text
                             opacity: 0.35
                             font.family: win.style.bodyFontFamily
-                            font.pixelSize: 13
+                            font.pixelSize: win.style.fontBody
                         }
 
                         Row {
                             id: kbKeysRow
                             anchors.right: parent.right
-                            anchors.rightMargin: 8
+                            anchors.rightMargin: win.style.spaceSm
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 5
 
@@ -2788,49 +2350,21 @@ Window {
                                 }
                             }
                         }
-
-                        HoverHandler { id: kbRowHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler {
-                            onTapped: kbModal.openRecorder(kbRowCard.actionId, kbListRow.modelData.label || "")
-                        }
                     }
                 }
             }
 
-            // Outer modal-edge scrollbar (matches PondOS ModalScrollBar)
-            ScrollBar {
-                id: kbModalScrollBar
-                x: kbModal.width - 6
-                y: 30
-                z: 2
-                width: 4
-                height: kbModal.height - 60
-                padding: 0
-                orientation: Qt.Vertical
-                size: kbList.visibleArea.heightRatio
-                visible: size < 1
+            // Outer modal-edge scrollbar (shared PondScrollBar)
+            PondScrollBar {
+                style: win.style
+                flickable: kbList
                 enabled: !kbModal.popupOpen
-                background: Item {}
-                contentItem: Rectangle {
-                    implicitWidth: 4
-                    radius: 2
-                    color: Qt.alpha(win.style.text, kbModalScrollBar.pressed ? 0.28 : 0.12)
-                }
-                Binding on position {
-                    value: kbList.visibleArea.yPosition
-                    when: !kbModalScrollBar.pressed
-                    restoreMode: Binding.RestoreNone
-                }
-                onPositionChanged: {
-                    if (pressed && size > 0)
-                        kbList.contentY = kbList.originY - kbList.topMargin + position * kbList.height / size
-                }
             }
 
             // Dimmed overlay when recorder, conflict, or reset popup is open
             Rectangle {
                 anchors.fill: parent
-                radius: 32
+                radius: win.style.modalRadius
                 z: 10
                 visible: kbModal.popupOpen
                 color: Qt.alpha(win.style.modalSurface, 0.8)
@@ -2870,10 +2404,10 @@ Window {
                 visible: kbModal.recordingPopupOpen
                 width: 400
                 height: 269
-                radius: 16
+                radius: win.style.panelRadius
                 color: Qt.tint(win.style.modalSurface, Qt.rgba(0, 0, 0, 0.25))
                 border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.15)
+                border.color: win.style.subtleBorder
                 antialiasing: true
 
                 MouseArea {
@@ -2890,7 +2424,7 @@ Window {
                     radius: 4.5
                     color: recBlink.lit ? border.color : "transparent"
                     border.width: 1
-                    border.color: "#FA6D80"
+                    border.color: win.style.recRed
 
                     Timer {
                         id: recBlink
@@ -2910,7 +2444,7 @@ Window {
                     color: recDot.border.color
                     font.family: win.style.bodyFontFamily
                     font.weight: Font.Medium
-                    font.pixelSize: 13
+                    font.pixelSize: win.style.fontBody
                 }
 
                 Text {
@@ -2922,7 +2456,7 @@ Window {
                     color: win.style.text
                     opacity: 0.7
                     font.family: win.style.bodyFontFamily
-                    font.pixelSize: 15
+                    font.pixelSize: win.style.fontButton
                 }
 
                 Text {
@@ -2934,7 +2468,7 @@ Window {
                     elide: Text.ElideRight
                     color: win.style.text
                     font.family: win.style.bodyFontFamily
-                    font.pixelSize: 15
+                    font.pixelSize: win.style.fontButton
                 }
 
                 Row {
@@ -2956,38 +2490,35 @@ Window {
                 }
 
                 // Close button (X)
-                ModalPill {
+                PondButton {
                     x: 25
                     y: 196
                     width: 48
+                    height: win.style.buttonPrimaryHeight
+                    style: win.style
+                    variant: "secondary"
+                    buttonRadius: win.style.radiusPill
+                    hoverFill: win.style.controlHover
+                    iconSource: Qt.resolvedUrl("../PondShared/assets/wifi/close.svg")
+                    iconSize: 20
                     onClicked: kbModal.dismissPopups()
-
-                    Image {
-                        id: recCloseImg
-                        anchors.centerIn: parent
-                        width: 20
-                        height: 20
-                        source: Qt.resolvedUrl("../PondShared/assets/wifi/close.svg")
-                        sourceSize: Qt.size(40, 40)
-                        visible: false
-                    }
-
-                    MultiEffect {
-                        anchors.fill: recCloseImg
-                        source: recCloseImg
-                        colorization: 1.0
-                        colorizationColor: win.style.text
-                    }
                 }
 
-                // Remove button (YASB addition to clear keybind from recorder dialog)
-                ModalPill {
+                // Remove button
+                PondButton {
                     readonly property string currentCombo: (win.keybinds && win.recordingActionId in win.keybinds) ? (win.keybinds[win.recordingActionId] || "") : ""
                     x: 81
                     y: 196
                     width: 96
-                    labelText: "Remove"
-                    enabledState: currentCombo.length > 0 || kbModal.pendingTokens.length > 0
+                    height: win.style.buttonPrimaryHeight
+                    style: win.style
+                    variant: "secondary"
+                    buttonRadius: win.style.radiusPill
+                    labelPixelSize: win.style.fontButton
+                    labelOpacity: 1.0
+                    hoverFill: win.style.controlHover
+                    text: "Remove"
+                    enabled: currentCombo.length > 0 || kbModal.pendingTokens.length > 0
                     onClicked: {
                         if (win.keybindChangeCallback && win.recordingActionId !== "")
                             win.keybindChangeCallback(win.recordingActionId, "")
@@ -2996,12 +2527,13 @@ Window {
                 }
 
                 // Done primary button
-                ModalPill {
+                PondButton {
                     x: 185
                     y: 196
                     width: 190
-                    primary: true
-                    labelText: "Done"
+                    style: win.style
+                    variant: "primary"
+                    text: "Done"
                     onClicked: kbModal.commitPendingBind(false)
                 }
             }
@@ -3013,10 +2545,10 @@ Window {
                 visible: kbModal.conflictActionId !== ""
                 width: 400
                 height: 292
-                radius: 16
+                radius: win.style.panelRadius
                 color: Qt.tint(win.style.modalSurface, Qt.rgba(0, 0, 0, 0.25))
                 border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.15)
+                border.color: win.style.subtleBorder
                 antialiasing: true
 
                 MouseArea { anchors.fill: parent; onClicked: {} }
@@ -3045,24 +2577,32 @@ Window {
                     textFormat: Text.StyledText
                     color: Qt.alpha(win.style.text, 0.65)
                     font.family: win.style.titleFontFamily
-                    font.pixelSize: 20
+                    font.pixelSize: win.style.fontSectionTitle
                     text: `This shortcut is being used for <font color="${win.style.text}">${kbModal.conflictActionLabel}</font>. Reassign it to <font color="${win.style.text}">${kbModal.targetLabel}</font>?`
                 }
 
-                ModalPill {
+                PondButton {
                     x: 25
                     y: 219
                     width: 171
-                    labelText: "Cancel"
+                    height: win.style.buttonPrimaryHeight
+                    style: win.style
+                    variant: "secondary"
+                    buttonRadius: win.style.radiusPill
+                    labelPixelSize: win.style.fontButton
+                    labelOpacity: 1.0
+                    hoverFill: win.style.controlHover
+                    text: "Cancel"
                     onClicked: kbModal.dismissPopups()
                 }
 
-                ModalPill {
+                PondButton {
                     x: 204
                     y: 219
                     width: 171
-                    primary: true
-                    labelText: "Reassign"
+                    style: win.style
+                    variant: "primary"
+                    text: "Reassign"
                     onClicked: kbModal.commitPendingBind(true)
                 }
             }
@@ -3074,10 +2614,10 @@ Window {
                 visible: kbModal.resetting
                 width: 344
                 height: 190
-                radius: 16
+                radius: win.style.panelRadius
                 color: Qt.tint(win.style.modalSurface, Qt.rgba(0, 0, 0, 0.25))
                 border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.15)
+                border.color: win.style.subtleBorder
                 antialiasing: true
 
                 MouseArea { anchors.fill: parent; onClicked: {} }
@@ -3091,30 +2631,195 @@ Window {
                     lineHeightMode: Text.FixedHeight
                     color: win.style.text
                     font.family: win.style.titleFontFamily
-                    font.pixelSize: 20
+                    font.pixelSize: win.style.fontSectionTitle
                     text: "Reset all keybinds to their defaults?"
                 }
 
-                ModalPill {
+                PondButton {
                     x: 25
                     y: 117
                     width: 143
-                    labelText: "Cancel"
+                    height: win.style.buttonPrimaryHeight
+                    style: win.style
+                    variant: "secondary"
+                    buttonRadius: win.style.radiusPill
+                    labelPixelSize: win.style.fontButton
+                    labelOpacity: 1.0
+                    hoverFill: win.style.controlHover
+                    text: "Cancel"
                     onClicked: kbModal.dismissPopups()
                 }
 
-                ModalPill {
+                PondButton {
                     x: 176
                     y: 117
                     width: 143
-                    primary: true
-                    labelText: "Yes, reset"
+                    style: win.style
+                    variant: "primary"
+                    text: "Yes, reset"
                     onClicked: {
                         if (win.keybindResetCallback)
                             win.keybindResetCallback()
                         kbModal.dismissPopups()
                     }
                 }
+            }
+
+            PondCloseButton {
+                style: win.style
+                x: parent.width - 20
+                y: -13
+                z: 15
+                accessibleLabel: "Back to system settings"
+                onClicked: win.activePage = "system"
+            }
+        }
+    }
+
+    // Modal 5: Custom Widgets Manager Modal (standardized 30px margins, PondModalHeader, PondField, PondListRow, PondScrollBar)
+    Component {
+        id: widgetsModalComp
+
+        Item {
+            id: wgModal
+
+            property string searchQuery: ""
+
+            readonly property var allCustomWidgets: win.barController && ("customWidgetsList" in win.barController)
+                ? (win.barController.customWidgetsList || [])
+                : []
+            readonly property var filteredWidgets: {
+                const q = searchQuery.trim().toLowerCase()
+                if (q.length === 0)
+                    return allCustomWidgets
+                return allCustomWidgets.filter(it =>
+                    (it.title || "").toLowerCase().indexOf(q) >= 0 ||
+                    (it.name || "").toLowerCase().indexOf(q) >= 0
+                )
+            }
+
+            implicitWidth: win.style.modalWidth
+            implicitHeight: Math.min(620, Math.max(320, win.height - 70))
+            scale: Math.min(1, (win.width - 60) / implicitWidth)
+
+            PondPanelSurface {
+                anchors.fill: parent
+                style: win.style
+                modalMode: true
+                borderRadius: win.style.modalRadius
+            }
+
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
+
+            PondModalHeader {
+                style: win.style
+                title: "Widgets"
+
+                PondButton {
+                    style: win.style
+                    variant: "compact"
+                    text: "Refresh"
+                    onClicked: {
+                        if (win.barController && "refreshCustomWidgets" in win.barController)
+                            win.barController.refreshCustomWidgets()
+                    }
+                }
+            }
+
+            // Shared PondField search bar (matches Keybinds modal geometry)
+            PondField {
+                id: wgSearchField
+                x: win.style.modalContentPadding
+                y: 82
+                width: wgModal.width - win.style.modalContentPadding * 2
+                style: win.style
+                showSearchIcon: true
+                clearable: true
+                placeholderText: "Search custom widgets"
+                onTextChanged: wgModal.searchQuery = text
+                onCleared: wgSearchField.focusEditor()
+            }
+
+            ListView {
+                id: wgList
+                x: win.style.modalContentPadding
+                y: 138
+                width: wgModal.width - win.style.modalContentPadding * 2
+                height: wgModal.height - 158
+                clip: true
+                spacing: win.style.spaceSm
+                boundsBehavior: Flickable.StopAtBounds
+                model: wgModal.filteredWidgets
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOff }
+
+                delegate: PondListRow {
+                    id: wgRow
+                    required property var modelData
+
+                    width: wgList.width
+                    style: win.style
+                    rowHeight: 56
+                    bordered: true
+                    clickable: false
+
+                    Column {
+                        x: win.style.modalRowPadding
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 96
+                        spacing: 2
+
+                        Text {
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: wgRow.modelData.title || wgRow.modelData.name
+                            color: win.style.text
+                            font.family: win.style.bodyFontFamily
+                            font.weight: Font.Medium
+                            font.pixelSize: win.style.fontSubhead
+                        }
+
+                        Text {
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: wgRow.modelData.inConfig
+                                ? `${wgRow.modelData.name} \u00B7 ${wgRow.modelData.slot} slot`
+                                : `${wgRow.modelData.name} \u00B7 Add to sidebar config`
+                            color: win.style.text
+                            opacity: 0.55
+                            font.family: win.style.bodyFontFamily
+                            font.pixelSize: win.style.fontSmall
+                        }
+                    }
+
+                    PondToggle {
+                        anchors.right: parent.right
+                        anchors.rightMargin: win.style.modalRowPadding
+                        anchors.verticalCenter: parent.verticalCenter
+                        style: win.style
+                        checked: !!wgRow.modelData.enabled
+                        onToggled: nextState => {
+                            if (win.barController && "setCustomWidgetEnabled" in win.barController)
+                                win.barController.setCustomWidgetEnabled(wgRow.modelData.name, nextState)
+                        }
+                    }
+                }
+            }
+
+            PondScrollBar {
+                style: win.style
+                flickable: wgList
+            }
+
+            Text {
+                anchors.centerIn: wgList
+                visible: wgModal.filteredWidgets.length === 0
+                text: wgModal.allCustomWidgets.length === 0
+                    ? "No custom widgets found."
+                    : "No matching custom widgets."
+                color: win.style.text
+                opacity: 0.55
+                font.family: win.style.bodyFontFamily
+                font.pixelSize: win.style.fontBody
             }
 
             PondCloseButton {

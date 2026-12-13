@@ -27,8 +27,11 @@ bars:
         - PondWeather
         - PondMinimap
         - PondMedia
+        - PondObs
+        - PondTodo
         - PondNotifications
       bottom:
         - PondQuickBar
         - PondSystem
+        - PondGpu
         - PondControls

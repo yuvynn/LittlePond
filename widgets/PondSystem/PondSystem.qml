@@ -77,10 +77,10 @@ Item {
         xhr.send()
     }
 
-    readonly property real expandedHeight: mainCol.implicitHeight + 24
+    readonly property real expandedHeight: mainCol.implicitHeight + style.cardPadding * 2
 
     implicitWidth: cardWidth
-    implicitHeight: Math.round(style.lerp(expandedHeight, 48, heightProgress))
+    implicitHeight: Math.round(style.lerp(expandedHeight, 112, heightProgress))
     width: implicitWidth
     height: implicitHeight
 
@@ -109,19 +109,17 @@ Item {
         width: pondSystem.cardWidth
         height: parent.height
         style: pondSystem.style
-        radius: pondSystem.style.translucent
-            ? pondSystem.style.lerp(12, pondSystem.style.cardRadius, pondSystem.heightProgress)
-            : pondSystem.style.cardRadius
+        collapseWidthProgress: pondSystem.widthProgress
 
-        // Expanded layout matching Figma widget-system + PondClock proportions
+        // Expanded layout matching PondCard proportions
         Column {
             id: mainCol
-            x: 12
-            y: 12
-            width: Math.max(0, card.width - 24)
-            spacing: 8
+            x: pondSystem.style.cardPadding
+            y: pondSystem.style.cardPadding
+            width: Math.max(0, card.width - pondSystem.style.cardPadding * 2)
+            spacing: pondSystem.style.spaceSm
             visible: !pondSystem.collapsed
-            opacity: 1.0 - Math.min(1.0, pondSystem.collapseProgress * 1.8)
+            opacity: pondSystem.collapseProgress < 0.56 ? 1 : 0
 
             // Section 1: CPU + TEMP badge + Progress bar
             Column {
@@ -141,14 +139,14 @@ Item {
                         Text {
                             text: "CPU"
                             font.family: pondSystem.style.bodyFontFamily
-                            font.pixelSize: 12
+                            font.pixelSize: pondSystem.style.fontCaption
                             color: pondSystem.style.sidebarForeground
                             opacity: 0.62
                         }
 
                         Row {
                             id: cpuRow
-                            spacing: 4
+                            spacing: pondSystem.style.spaceXs
 
                             Text {
                                 id: cpuNum
@@ -162,7 +160,7 @@ Item {
                                 id: cpuUnit
                                 text: "%"
                                 font.family: pondSystem.style.bodyFontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: pondSystem.style.fontCaption
                                 color: pondSystem.style.sidebarForeground
                                 opacity: 0.62
                                 anchors.baseline: cpuNum.baseline
@@ -174,12 +172,12 @@ Item {
                         id: tempBadge
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        implicitWidth: Math.max(46, tempCol.implicitWidth + 12)
+                        implicitWidth: Math.max(46, tempCol.implicitWidth + pondSystem.style.spaceMd)
                         implicitHeight: tempCol.implicitHeight + 10
-                        radius: 8
+                        radius: pondSystem.style.radiusSm
                         color: "transparent"
                         border.width: 1
-                        border.color: pondSystem.style.sidebarInnerOutline
+                        border.color: pondSystem.style.clockChipBorder
 
                         Column {
                             id: tempCol
@@ -190,46 +188,38 @@ Item {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: "TEMP"
                                 font.family: pondSystem.style.bodyFontFamily
-                                font.pixelSize: 11
+                                font.pixelSize: pondSystem.style.fontSmall
                                 color: pondSystem.style.sidebarForeground
                                 opacity: 0.62
                             }
 
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                text: pondSystem.cpuTemp > 0 ? (pondSystem.cpuTemp + "°C") : "--°C"
+                                text: pondSystem.cpuTemp > 0 ? (pondSystem.cpuTemp + "\u00b0C") : "--\u00b0C"
                                 font.family: pondSystem.style.bodyFontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: pondSystem.style.fontCaption
                                 color: pondSystem.style.sidebarForeground
                             }
                         }
                     }
                 }
 
-                Rectangle {
+                PondProgressBar {
                     width: parent.width
-                    height: 3
-                    radius: 1.5
-                    color: pondSystem.style.sidebarSliderTrack
-
-                    Rectangle {
-                        width: Math.max(3, parent.width * (pondSystem.cpuPercent / 100.0))
-                        height: parent.height
-                        radius: 1.5
-                        color: pondSystem.style.sidebarForeground
-
-                        Behavior on width {
-                            NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
-                        }
-                    }
+                    style: pondSystem.style
+                    value: pondSystem.cpuPercent / 100.0
+                    barHeight: 3
+                    barRadius: 1.5
+                    minFillWidth: 3
+                    trackColor: pondSystem.style.sidebarSliderTrack
+                    fillColor: pondSystem.style.sidebarForeground
                 }
             }
 
-            // Divider
-            Rectangle {
+            PondDivider {
                 width: parent.width
-                height: 1
-                color: pondSystem.style.sidebarDivider
+                style: pondSystem.style
+                dividerColor: pondSystem.style.sidebarDivider
             }
 
             // Section 2: Memory + Progress bar
@@ -244,14 +234,14 @@ Item {
                     Text {
                         text: "Memory"
                         font.family: pondSystem.style.bodyFontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: pondSystem.style.fontCaption
                         color: pondSystem.style.sidebarForeground
                         opacity: 0.62
                     }
 
                     Row {
                         id: memRow
-                        spacing: 4
+                        spacing: pondSystem.style.spaceXs
 
                         Text {
                             id: memNum
@@ -267,7 +257,7 @@ Item {
                             id: memUnit
                             text: "GB"
                             font.family: pondSystem.style.bodyFontFamily
-                            font.pixelSize: 12
+                            font.pixelSize: pondSystem.style.fontCaption
                             color: pondSystem.style.sidebarForeground
                             opacity: 0.62
                             anchors.baseline: memNum.baseline
@@ -275,49 +265,83 @@ Item {
                     }
                 }
 
-                Rectangle {
+                PondProgressBar {
                     width: parent.width
-                    height: 3
-                    radius: 1.5
-                    color: pondSystem.style.sidebarSliderTrack
-
-                    Rectangle {
-                        width: Math.max(3, parent.width * (pondSystem.memPercent / 100.0))
-                        height: parent.height
-                        radius: 1.5
-                        color: pondSystem.style.sidebarForeground
-
-                        Behavior on width {
-                            NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
-                        }
-                    }
+                    style: pondSystem.style
+                    value: pondSystem.memPercent / 100.0
+                    barHeight: 3
+                    barRadius: 1.5
+                    minFillWidth: 3
+                    trackColor: pondSystem.style.sidebarSliderTrack
+                    fillColor: pondSystem.style.sidebarForeground
                 }
             }
         }
 
-        // Collapsed layout: compact stacked percentages
-        Column {
-            anchors.centerIn: parent
-            spacing: 2
+        // Collapsed layout: PondClock-style stacked CPU | divider | MEM
+        Item {
+            width: pondSystem.style.cardCollapsedWidth
+            height: parent.height
             visible: pondSystem.collapsed
 
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "C " + pondSystem.cpuPercent + "%"
-                font.family: pondSystem.style.monoFontFamily
-                font.pixelSize: 10
-                font.weight: Font.DemiBold
-                color: pondSystem.style.sidebarForeground
+            Column {
+                x: 0
+                y: pondSystem.style.cardPadding
+                width: parent.width
+                spacing: 0
+
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: "CPU"
+                    color: pondSystem.style.sidebarForeground
+                    opacity: 0.5
+                    font.family: pondSystem.style.monoFontFamily
+                    font.pixelSize: pondSystem.style.fontBody
+                }
+
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: `${pondSystem.cpuPercent}%`
+                    color: pondSystem.style.sidebarForeground
+                    font.family: pondSystem.style.monoFontFamily
+                    font.pixelSize: pondSystem.style.fontBody
+                }
             }
 
-            Text {
+            PondDivider {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "M " + pondSystem.memPercent + "%"
-                font.family: pondSystem.style.monoFontFamily
-                font.pixelSize: 10
-                font.weight: Font.DemiBold
-                color: pondSystem.style.sidebarForeground
-                opacity: 0.85
+                y: 57
+                width: 16
+                style: pondSystem.style
+                dividerColor: pondSystem.style.sidebarDivider
+            }
+
+            Column {
+                x: 0
+                y: 66
+                width: parent.width
+                spacing: 0
+
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: "MEM"
+                    color: pondSystem.style.sidebarForeground
+                    opacity: 0.5
+                    font.family: pondSystem.style.monoFontFamily
+                    font.pixelSize: pondSystem.style.fontBody
+                }
+
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: `${pondSystem.memPercent}%`
+                    color: pondSystem.style.sidebarForeground
+                    font.family: pondSystem.style.monoFontFamily
+                    font.pixelSize: pondSystem.style.fontBody
+                }
             }
         }
     }

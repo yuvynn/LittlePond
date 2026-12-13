@@ -23,6 +23,8 @@ Item {
         property list<string> ignoreProcesses: []
         property list<string> ignoreTitles: []
         property int minimumRows: 3
+        property bool useLeopardWM: true
+        property string leopardCliPath: "leopardwm-cli.exe"
         property int popupGap: 10
         property int popupOpenDuration: theme.popup.openDuration
         property int popupCloseDuration: theme.popup.closeDuration
@@ -100,6 +102,317 @@ Item {
         id: appLibrary
     }
 
+    // --- LeopardWM Live State Integration ---
+    property bool leopardConnected: false
+    property var leopardMonitorId: 0
+    property string leopardMonitorDevice: ""
+    property int leopardActiveWorkspace: 1
+    property var leopardFocusedHwnd: 0
+    property var leopardWorkspaceNames: ({})
+    property var leopardWorkspaceHwnds: ({})
+    property var leopardColumnOrderCache: ({})
+    property var leopardPendingSnapshot: null
+    property int leopardRevision: 0
+    property var pendingActivateHwnd: 0
+    property var rowWindowStarts: ({})
+    property var windowInfoCache: ({})
+
+    function getRowStart(wsNum: int): int {
+        const v = rowWindowStarts[wsNum]
+        return (typeof v === "number") ? v : 0
+    }
+
+    function setRowStart(wsNum: int, val: int) {
+        const clamped = Math.max(0, val)
+        if (getRowStart(wsNum) === clamped)
+            return
+        const next = Object.assign({}, rowWindowStarts)
+        next[wsNum] = clamped
+        rowWindowStarts = next
+    }
+
+    function syncActiveWindowScroll() {
+        const rows = spatialRows
+        if (!rows)
+            return
+        for (let i = 0; i < rows.length; i++) {
+            const r = rows[i]
+            if (!r.active || !r.items || r.items.length === 0)
+                continue
+            const activeIdx = r.items.findIndex(item => item.active)
+            if (activeIdx < 0)
+                continue
+            const maxStart = Math.max(0, r.items.length - 3)
+            let start = Math.min(maxStart, getRowStart(r.number))
+            if (activeIdx < start)
+                start = activeIdx
+            else if (activeIdx >= start + 3)
+                start = Math.min(maxStart, activeIdx - 2)
+            setRowStart(r.number, start)
+        }
+    }
+
+    onSpatialRowsChanged: Qt.callLater(syncActiveWindowScroll)
+
+    function _leopardTargetMonitor(monitors, focusedMonitor) {
+        const screen = minimap.bar.screenName || ""
+        if (screen !== "") {
+            const match = monitors.find(m => m.device === screen)
+            if (match)
+                return match
+        }
+        if (focusedMonitor) {
+            const focused = monitors.find(m => m.device === focusedMonitor)
+            if (focused)
+                return focused
+        }
+        return monitors.length > 0 ? monitors[0] : null
+    }
+
+    function _mergeWorkspaceOrder(wsIdx, rawHwnds) {
+        const cached = leopardColumnOrderCache[wsIdx] || []
+        const present = {}
+        for (const h of rawHwnds)
+            present[h] = true
+        const ordered = []
+        const seen = {}
+        for (const h of cached) {
+            if (present[h] && !seen[h]) {
+                seen[h] = true
+                ordered.push(h)
+            }
+        }
+        for (const h of rawHwnds) {
+            if (!seen[h]) {
+                seen[h] = true
+                ordered.push(h)
+            }
+        }
+        return ordered
+    }
+
+    function handleLeopardEvent(ev) {
+        if (!ev || !ev.type)
+            return
+
+        if (ev.type === "workspace_snapshot_begin") {
+            leopardPendingSnapshot = {
+                revision: ev.revision,
+                focusedMonitor: ev.focused_monitor_device_name || "",
+                monitors: [],
+                names: {},
+                windows: {}
+            }
+            return
+        }
+
+        if (ev.type === "workspace_snapshot_chunk") {
+            const snap = leopardPendingSnapshot
+            if (!snap || snap.revision !== ev.revision || !ev.records)
+                return
+            for (const rec of ev.records) {
+                if (rec.kind === "monitor") {
+                    snap.monitors.push({
+                        device: rec.monitor_device_name,
+                        id: rec.monitor_id,
+                        active: rec.active_workspace_index
+                    })
+                } else if (rec.kind === "workspace") {
+                    if (!snap.names[rec.monitor_device_name])
+                        snap.names[rec.monitor_device_name] = {}
+                    snap.names[rec.monitor_device_name][rec.workspace_index] = rec.name
+                } else if (rec.kind === "window") {
+                    if (!snap.windows[rec.monitor_device_name])
+                        snap.windows[rec.monitor_device_name] = {}
+                    if (!snap.windows[rec.monitor_device_name][rec.workspace_index])
+                        snap.windows[rec.monitor_device_name][rec.workspace_index] = []
+                    snap.windows[rec.monitor_device_name][rec.workspace_index].push(rec.hwnd)
+                }
+            }
+            return
+        }
+
+        if (ev.type === "workspace_snapshot_end") {
+            const snap = leopardPendingSnapshot
+            leopardPendingSnapshot = null
+            if (!snap || snap.revision !== ev.revision)
+                return
+            const mon = _leopardTargetMonitor(snap.monitors, snap.focusedMonitor)
+            if (!mon)
+                return
+            leopardConnected = true
+            leopardMonitorId = mon.id
+            leopardMonitorDevice = mon.device
+            leopardActiveWorkspace = mon.active + 1
+            leopardWorkspaceNames = snap.names[mon.device] || ({})
+
+            const rawByWs = snap.windows[mon.device] || ({})
+            const nextHwnds = {}
+            for (let i = 0; i < 9; i++) {
+                nextHwnds[i] = _mergeWorkspaceOrder(i, rawByWs[i] || [])
+            }
+            leopardWorkspaceHwnds = nextHwnds
+            leopardRevision++
+            return
+        }
+
+        if (ev.type === "workspace_changed") {
+            if (leopardMonitorId === 0 || ev.monitor === leopardMonitorId) {
+                leopardActiveWorkspace = ev.new_index + 1
+                leopardRevision++
+            }
+            return
+        }
+
+        if (ev.type === "focused_window_changed") {
+            leopardFocusedHwnd = ev.hwnd || 0
+            leopardRevision++
+            return
+        }
+
+        if (ev.type === "layout_changed") {
+            if (leopardMonitorId !== 0 && ev.monitor !== leopardMonitorId)
+                return
+            const ordered = []
+            const seen = {}
+            const rowList = (ev.rows && ev.rows.length > 0) ? ev.rows : [{ columns: ev.columns || [] }]
+            for (const row of rowList) {
+                for (const col of (row.columns || [])) {
+                    for (const id of (col.window_ids || [])) {
+                        if (!seen[id]) {
+                            seen[id] = true
+                            ordered.push(id)
+                        }
+                    }
+                }
+            }
+            const nextCache = Object.assign({}, leopardColumnOrderCache)
+            nextCache[ev.workspace_index] = ordered
+            leopardColumnOrderCache = nextCache
+
+            const existing = leopardWorkspaceHwnds[ev.workspace_index] || []
+            const merged = ordered.slice()
+            for (const h of existing) {
+                if (!seen[h]) {
+                    seen[h] = true
+                    merged.push(h)
+                }
+            }
+            const nextHwnds = Object.assign({}, leopardWorkspaceHwnds)
+            nextHwnds[ev.workspace_index] = merged
+            leopardWorkspaceHwnds = nextHwnds
+            leopardActiveWorkspace = ev.workspace_index + 1
+            leopardRevision++
+        }
+    }
+
+    Process {
+        id: leopardSubscribe
+        command: [
+            minimap.settings.leopardCliPath,
+            "subscribe",
+            "--events",
+            "workspace,focused_window,layout,workspace_state"
+        ]
+        format: "jsonLines"
+        active: minimap.visible && minimap.settings.useLeopardWM
+        interval: 3000
+        onReceived: value => minimap.handleLeopardEvent(value)
+        onFailed: {
+            minimap.leopardConnected = false
+        }
+        onFinished: {
+            minimap.leopardConnected = false
+        }
+    }
+
+    Process {
+        id: leopardCmd
+        format: "text"
+    }
+
+    Timer {
+        id: activateDelayTimer
+        interval: 60
+        repeat: false
+        onTriggered: {
+            if (minimap.pendingActivateHwnd) {
+                const target = minimap.pendingActivateHwnd
+                minimap.pendingActivateHwnd = 0
+                allApps.activate(target)
+            }
+        }
+    }
+
+    function switchWorkspace(targetNum: int) {
+        if (leopardConnected) {
+            const args = [minimap.settings.leopardCliPath, "workspace", String(targetNum)]
+            if (leopardMonitorDevice !== "") {
+                args.push("--monitor")
+                args.push(leopardMonitorDevice)
+            }
+            leopardCmd.kill()
+            leopardCmd.command = args
+            leopardCmd.run()
+            return
+        }
+        vdesktops.switchTo(targetNum)
+    }
+
+    readonly property var windowByHwnd: {
+        const map = {}
+        const cache = windowInfoCache || ({})
+
+        for (const app of (allApps.apps || [])) {
+            for (const w of app.windows) {
+                const iconUrl = w.icon || app.icon
+                const titleStr = w.title || app.name || w.process
+                const entry = {
+                    key: `win:${w.hwnd}`,
+                    appId: app.id,
+                    name: titleStr,
+                    appName: app.name || w.process,
+                    icon: iconUrl,
+                    windows: [w],
+                    hwnd: w.hwnd,
+                    running: true,
+                    active: (w.active && !w.minimized)
+                        || (minimap.leopardConnected && minimap.leopardFocusedHwnd > 0 && w.hwnd === minimap.leopardFocusedHwnd),
+                    flashing: w.flashing,
+                    pinned: false,
+                    workspaceNumber: 0
+                }
+                map[w.hwnd] = entry
+                const prev = cache[w.hwnd]
+                if (!prev || prev.icon !== iconUrl || prev.name !== titleStr) {
+                    cache[w.hwnd] = entry
+                }
+            }
+        }
+
+        // Keep cached entries for windows currently tracked by LeopardWM even if cloaked/hidden
+        if (minimap.leopardConnected) {
+            const liveSet = {}
+            for (let i = 0; i < 9; i++) {
+                for (const h of (minimap.leopardWorkspaceHwnds[i] || []))
+                    liveSet[h] = true
+            }
+            for (const key in cache) {
+                const cached = cache[key]
+                if (!liveSet[key] || !cached || typeof cached !== "object") {
+                    delete cache[key]
+                } else if (!map[key]) {
+                    map[key] = Object.assign({}, cached, {
+                        active: minimap.leopardFocusedHwnd > 0 && cached.hwnd === minimap.leopardFocusedHwnd,
+                        flashing: false
+                    })
+                }
+            }
+        }
+
+        return map
+    }
+
     // Build flat app/window items for the current desktop or spatial grid
     function buildButtons(appSource: var): var {
         const list = []
@@ -153,6 +466,41 @@ Item {
     readonly property bool multiDesktopMode: vdesktops.desktops.length > 1
 
     readonly property var spatialRows: {
+        if (leopardConnected) {
+            const _rev = leopardRevision
+            const hwndsByWs = leopardWorkspaceHwnds
+            const namesByWs = leopardWorkspaceNames
+            const winMap = windowByHwnd
+            const wsItems = []
+            let highestUsed = 1
+
+            for (let i = 0; i < 9; i++) {
+                const wsNum = i + 1
+                const isCurr = wsNum === leopardActiveWorkspace
+                const rawHwnds = hwndsByWs[i] || []
+                const items = []
+                for (const h of rawHwnds) {
+                    const entry = winMap[h]
+                    if (entry) {
+                        items.push(Object.assign({}, entry, { workspaceNumber: wsNum }))
+                    }
+                }
+                if (isCurr || items.length > 0)
+                    highestUsed = wsNum
+                wsItems.push({
+                    number: wsNum,
+                    name: namesByWs[i] || `Workspace ${wsNum}`,
+                    active: isCurr,
+                    populated: items.length > 0,
+                    items: items,
+                    isPlaceholderRow: false
+                })
+            }
+
+            const visibleCount = Math.min(9, Math.max(minimap.settings.minimumRows, highestUsed))
+            return wsItems.slice(0, visibleCount)
+        }
+
         const rows = []
         const dlist = vdesktops.desktops
         if (dlist && dlist.length > 0) {
@@ -179,6 +527,16 @@ Item {
             })
         }
         // Always add 1 trailing placeholder row to create the next desktop (e.g. 1 desktop -> 2 rows, 2 desktops -> 3 rows)
+        if (minimap.rowOrder.length > 0) {
+            rows.sort((a, b) => {
+                const ia = minimap.rowOrder.indexOf(a.number)
+                const ib = minimap.rowOrder.indexOf(b.number)
+                if (ia < 0 && ib < 0) return a.number - b.number
+                if (ia < 0) return 1
+                if (ib < 0) return -1
+                return ia - ib
+            })
+        }
         rows.push({
             number: rows.length + 1,
             name: `Desktop ${rows.length + 1}`,
@@ -190,21 +548,32 @@ Item {
         return rows
     }
 
+    property var rowOrder: []
+    property int draggingRowNum: -1
+    property real dragOffsetY: 0
+
+    function reorderRow(fromNum: int, toIdx: int) {
+        const realRows = spatialRows.filter(r => !r.isPlaceholderRow).map(r => r.number)
+        const fromIdx = realRows.indexOf(fromNum)
+        if (fromIdx < 0)
+            return
+        const clamped = Math.max(0, Math.min(realRows.length - 1, toIdx))
+        if (clamped === fromIdx)
+            return
+        realRows.splice(fromIdx, 1)
+        realRows.splice(clamped, 0, fromNum)
+        rowOrder = realRows
+    }
+
     readonly property real expandedNaturalHeight: contentPadding * 2
         + spatialRows.length * controlSize
         + Math.max(0, spatialRows.length - 1) * rowGap
 
     readonly property real collapsedNaturalHeight: {
-        let h = 8 // 4px top + 4px bottom padding
-        for (let i = 0; i < spatialRows.length; i++) {
-            const r = spatialRows[i]
-            const visibleApps = Math.min(4, r.items.length)
-            const rowH = (r.active && visibleApps > 0)
-                ? (38 + visibleApps * (collapsedControlSize + 6))
-                : 40
-            h += rowH + (i > 0 ? 6 : 0)
-        }
-        return Math.max(48, h)
+        const count = spatialRows.length
+        if (count <= 0)
+            return 48
+        return Math.max(48, 8 + count * 40 + (count - 1) * 6)
     }
 
     readonly property real maxAvailableHeight: ("availableMinimapHeight" in bar) ? bar.availableMinimapHeight : 480
@@ -216,6 +585,12 @@ Item {
             return
         if (!itemData.running) {
             allApps.launch(itemData.appId)
+            return
+        }
+        if (leopardConnected && itemData.workspaceNumber > 0 && itemData.workspaceNumber !== leopardActiveWorkspace) {
+            pendingActivateHwnd = itemData.hwnd
+            switchWorkspace(itemData.workspaceNumber)
+            activateDelayTimer.restart()
             return
         }
         if (itemData.windows.length === 1) {
@@ -236,9 +611,10 @@ Item {
             bar.activePopup = "minimap-launcher"
         const start = mapToGlobal(0, 0)
         const screen = minimap.Screen
+        const margin = 10
         const px = bar.edge === "right" ? start.x - launcherPopup.width - settings.popupGap : start.x + cardWidth + settings.popupGap
-        const py = Math.max(screen.virtualY + 10, Math.min(start.y, screen.virtualY + screen.desktopAvailableHeight - launcherPopup.height - 10))
-        launcherPopup.x = Math.round(px)
+        const py = Math.max(screen.virtualY + margin, Math.min(start.y, screen.virtualY + screen.desktopAvailableHeight - launcherPopup.height - margin))
+        launcherPopup.x = Math.round(Math.max(screen.virtualX + margin, Math.min(px, screen.virtualX + screen.width - launcherPopup.width - margin)))
         launcherPopup.y = Math.round(py)
         launcherPopup.open()
         Qt.callLater(() => searchField.focusEditor())
@@ -276,8 +652,8 @@ Item {
         width: minimap.cardWidth
         height: parent.height
         style: minimap.style
-        radius: minimap.style.translucent ? minimap.style.lerp(12, minimap.style.cardRadius, minimap.widthProgress) : minimap.style.cardRadius
-        contentClipped: true
+        collapseWidthProgress: minimap.widthProgress
+        contentClipped: false
 
         // Expanded Minimap Grid
         Flickable {
@@ -285,8 +661,9 @@ Item {
 
             anchors.fill: parent
             contentHeight: expandedColumn.implicitHeight + minimap.contentPadding * 2
+            interactive: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
-            clip: true
+            clip: contentHeight > height
             opacity: minimap.collapseProgress < 0.56 ? 1 : 0
             visible: opacity > 0.001
 
@@ -311,16 +688,15 @@ Item {
                         required property var modelData
                         required property int index
 
-                        property int windowStart: 0
+                        readonly property int windowStart: Math.min(maxScrollStart, minimap.getRowStart(modelData.number))
                         readonly property var rowItems: modelData.items
                         readonly property int slotCount: Math.max(3, rowItems.length + 1)
+                        z: minimap.draggingRowNum === modelData.number ? 10 : 0
+                        transform: Translate {
+                            y: minimap.draggingRowNum === rowItem.modelData.number ? minimap.dragOffsetY : 0
+                        }
                         readonly property bool isRowActive: modelData.active
                         readonly property int maxScrollStart: Math.max(0, (rowHover.hovered ? slotCount : rowItems.length) - 3)
-
-                        onRowItemsChanged: {
-                            if (windowStart > maxScrollStart)
-                                windowStart = maxScrollStart
-                        }
 
                         width: expandedColumn.width
                         height: minimap.controlSize
@@ -343,12 +719,19 @@ Item {
                             }
                         }
 
-                        // Clicking empty row area switches desktop, middle-click deletes desktop, right-click creates one
+                        // Clicking empty row area switches workspace (or desktop fallback)
                         MouseArea {
                             anchors.fill: parent
                             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                             cursorShape: Qt.PointingHandCursor
                             onClicked: mouse => {
+                                if (minimap.leopardConnected) {
+                                    if (mouse.button === Qt.LeftButton)
+                                        minimap.switchWorkspace(rowItem.modelData.number)
+                                    else if (mouse.button === Qt.RightButton)
+                                        minimap.openLauncherPopup()
+                                    return
+                                }
                                 if (mouse.button === Qt.MiddleButton) {
                                     if (!rowItem.modelData.isPlaceholderRow && vdesktops.desktops.length > 1)
                                         vdesktops.remove(rowItem.modelData.number)
@@ -362,17 +745,22 @@ Item {
                             }
                         }
 
-                        // Horizontal scroll wheel inside active row with >3 items
+                        // Horizontal scroll wheel inside row with >3 items
                         WheelHandler {
-                            enabled: rowItem.isRowActive && rowItem.maxScrollStart > 0
-                            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                            target: null
+                            enabled: rowItem.maxScrollStart > 0
+                            acceptedDevices: PointerDevice.AllDevices
+                            grabPermissions: PointerHandler.CanTakeOverFromAnything
                             onWheel: event => {
                                 event.accepted = true
                                 const maxStart = rowItem.maxScrollStart
-                                if (event.angleDelta.y < 0 || event.angleDelta.x < 0)
-                                    rowItem.windowStart = Math.min(maxStart, rowItem.windowStart + 1)
-                                else if (event.angleDelta.y > 0 || event.angleDelta.x > 0)
-                                    rowItem.windowStart = Math.max(0, rowItem.windowStart - 1)
+                                const dy = event.angleDelta.y !== 0 ? event.angleDelta.y : event.pixelDelta.y
+                                const dx = event.angleDelta.x !== 0 ? event.angleDelta.x : event.pixelDelta.x
+                                const delta = dx !== 0 ? dx : dy
+                                if (delta < 0)
+                                    minimap.setRowStart(rowItem.modelData.number, Math.min(maxStart, rowItem.windowStart + 1))
+                                else if (delta > 0)
+                                    minimap.setRowStart(rowItem.modelData.number, Math.max(0, rowItem.windowStart - 1))
                             }
                         }
 
@@ -452,8 +840,8 @@ Item {
                                                     : winMouse.containsMouse ? minimap.style.workspaceHover
                                                     : "transparent"
                                                 border.width: slotItem.winData?.active ? 1.5 : (winMouse.containsMouse ? 0 : 1)
-                                                border.color: slotItem.winData?.flashing ? minimap.theme.colors.critical
-                                                    : slotItem.winData?.active ? minimap.style.accent
+                                                border.color: slotItem.winData?.active ? minimap.style.accent
+                                                    : slotItem.winData?.flashing ? minimap.theme.colors.critical
                                                     : minimap.style.workspaceOutline
 
                                                 Behavior on color {
@@ -557,24 +945,87 @@ Item {
                             }
                         }
 
-                        // Workspace / row number pill on left edge hover
+                        // Workspace number pill on left edge hover (turns into 3-dot drag handle on hover)
                         Rectangle {
-                            x: 3
+                            id: wsHandlePill
+                            readonly property bool isDragging: minimap.draggingRowNum === rowItem.modelData.number
+                            readonly property bool showHandle: handleMouse.containsMouse || isDragging
+
+                            x: -4
                             anchors.verticalCenter: parent.verticalCenter
+                            z: 4
                             width: 14
                             height: 20
                             radius: 7
-                            visible: cardHoverHandler.hovered && !rowItem.modelData.isPlaceholderRow
-                            color: Qt.alpha(minimap.style.surface, 0.85)
-                            border.width: 1
-                            border.color: minimap.style.sidebarInnerOutline
+                            opacity: (!rowItem.modelData.isPlaceholderRow && (cardHoverHandler.hovered || showHandle)) ? 1 : 0
+                            visible: opacity > 0.001
+                            color: showHandle ? "#787570" : "#6B6864"
+                            antialiasing: true
+
+                            Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                            Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
 
                             Text {
                                 anchors.centerIn: parent
+                                visible: !wsHandlePill.showHandle
                                 text: rowItem.modelData.number
-                                color: minimap.style.text
+                                color: "#FFFFFF"
                                 font.family: minimap.style.monoFontFamily
                                 font.pixelSize: 10
+                                font.weight: Font.Medium
+                            }
+
+                            Image {
+                                anchors.centerIn: parent
+                                visible: wsHandlePill.showHandle
+                                width: 2
+                                height: 10
+                                source: Qt.resolvedUrl("../PondShared/assets/navigation/drag-handle.svg")
+                                sourceSize: Qt.size(4, 20)
+                                fillMode: Image.PreserveAspectFit
+                            }
+
+                            MouseArea {
+                                id: handleMouse
+                                anchors.fill: parent
+                                anchors.margins: -3
+                                hoverEnabled: true
+                                preventStealing: true
+                                enabled: !rowItem.modelData.isPlaceholderRow
+                                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+
+                                property real startGlobalY: 0
+
+                                onPressed: mouse => {
+                                    startGlobalY = mapToGlobal(mouse.x, mouse.y).y
+                                    minimap.draggingRowNum = rowItem.modelData.number
+                                    minimap.dragOffsetY = 0
+                                }
+
+                                onPositionChanged: mouse => {
+                                    if (!pressed || minimap.draggingRowNum !== rowItem.modelData.number)
+                                        return
+                                    minimap.dragOffsetY = mapToGlobal(mouse.x, mouse.y).y - startGlobalY
+                                }
+
+                                onReleased: {
+                                    if (minimap.draggingRowNum === rowItem.modelData.number) {
+                                        const deltaRows = Math.round(minimap.dragOffsetY / minimap.rowPitch)
+                                        const targetIdx = rowItem.index + deltaRows
+                                        const num = rowItem.modelData.number
+                                        minimap.draggingRowNum = -1
+                                        minimap.dragOffsetY = 0
+                                        if (deltaRows !== 0)
+                                            minimap.reorderRow(num, targetIdx)
+                                    }
+                                }
+
+                                onCanceled: {
+                                    if (minimap.draggingRowNum === rowItem.modelData.number) {
+                                        minimap.draggingRowNum = -1
+                                        minimap.dragOffsetY = 0
+                                    }
+                                }
                             }
                         }
                     }
@@ -587,7 +1038,8 @@ Item {
             id: collapsedScroll
 
             anchors.fill: parent
-            contentHeight: collapsedColumn.implicitHeight + 12
+            contentHeight: collapsedColumn.implicitHeight + 8
+            interactive: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
             clip: true
             opacity: minimap.collapseProgress >= 0.56 ? 1 : 0
@@ -608,14 +1060,23 @@ Item {
                         id: cRow
 
                         required property var modelData
+                        required property int index
                         readonly property var cItems: modelData.items
                         readonly property int visibleApps: Math.min(4, cItems.length)
-                        readonly property int cHeight: (modelData.active && visibleApps > 0)
-                            ? (38 + visibleApps * (minimap.collapsedControlSize + 6))
-                            : 40
+                        readonly property int cHeight: 40
 
                         width: collapsedColumn.width
                         height: cHeight
+
+                        // Divider between compact workspace rows
+                        Rectangle {
+                            visible: cRow.index > 0
+                            x: 10
+                            y: -3
+                            width: parent.width - 20
+                            height: 1
+                            color: minimap.style.sidebarDivider
+                        }
 
                         Rectangle {
                             x: 4
@@ -633,6 +1094,13 @@ Item {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: mouse => {
+                                if (minimap.leopardConnected) {
+                                    if (mouse.button === Qt.LeftButton)
+                                        minimap.switchWorkspace(cRow.modelData.number)
+                                    else if (mouse.button === Qt.RightButton)
+                                        minimap.openLauncherPopup()
+                                    return
+                                }
                                 if (mouse.button === Qt.MiddleButton) {
                                     if (!cRow.modelData.isPlaceholderRow && vdesktops.desktops.length > 1)
                                         vdesktops.remove(cRow.modelData.number)
@@ -647,9 +1115,7 @@ Item {
                         }
 
                         Column {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.verticalCenter: (!cRow.modelData.active && !cRow.modelData.populated) ? parent.verticalCenter : undefined
-                            y: (!cRow.modelData.active && !cRow.modelData.populated) ? 0 : 10
+                            anchors.centerIn: parent
                             spacing: 4
 
                             Text {
@@ -663,7 +1129,18 @@ Item {
                                 font.pixelSize: 13
                             }
 
-                            // Dots when inactive & populated
+                            // Active workspace status dot
+                            Rectangle {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                visible: cRow.modelData.active
+                                width: 5
+                                height: 5
+                                radius: 2.5
+                                color: minimap.style.accent
+                                antialiasing: true
+                            }
+
+                            // Dim dots when inactive & populated
                             Row {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 spacing: 3
@@ -682,19 +1159,19 @@ Item {
                             }
                         }
 
-                        // Active row window icons stacked vertically (max 4 visible, scrollable when > 4)
+                        // Active row window icons hidden in compact mode (number + status dot only)
                         Flickable {
                             id: cAppScroll
+                            visible: false
                             x: 0
                             y: 34
-                            width: parent.width
-                            height: cRow.visibleApps > 0 ? (cRow.visibleApps * (minimap.collapsedControlSize + 6) - 6) : 0
+                            width: 0
+                            height: 0
                             contentWidth: width
                             contentHeight: cAppCol.implicitHeight
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
-                            interactive: cRow.cItems.length > 4
-                            visible: cRow.modelData.active && cRow.cItems.length > 0
+                            interactive: false
 
                             Column {
                                 id: cAppCol
@@ -764,7 +1241,7 @@ Item {
         }
 
         title: "Launch App"
-        width: 316
+        width: minimap.style.panelWidth
         height: 360
         anchor: minimap
         font: minimap.theme.popup.font
@@ -786,23 +1263,25 @@ Item {
             anchors.fill: parent
             style: minimap.style
             opacity: launcherPopup.reveal
-            scale: 0.92 + launcherPopup.reveal * 0.08
+            scale: minimap.style.popupClosedScale + launcherPopup.reveal * (1 - minimap.style.popupClosedScale)
             transformOrigin: Item.TopLeft
 
             Text {
-                x: 20
-                y: 18
+                x: minimap.style.panelPadding
+                y: minimap.style.panelPadding
                 text: "Apps"
                 color: minimap.style.text
                 font.family: minimap.style.titleFontFamily
-                font.pixelSize: 20
+                font.pixelSize: minimap.style.fontSectionTitle
             }
 
             PondField {
                 id: searchField
-                x: 20
-                y: 54
+                x: minimap.style.panelPadding
+                y: 56
                 style: minimap.style
+                showSearchIcon: true
+                clearable: true
                 placeholderText: "Search installed apps..."
                 onAccepted: {
                     if (launcherPopup.filteredApps.length > 0) {
@@ -813,32 +1292,32 @@ Item {
             }
 
             ListView {
-                x: 8
-                y: 108
-                width: parent.width - 16
-                height: parent.height - 116
+                x: minimap.style.stackInset
+                y: 110
+                width: parent.width - minimap.style.stackInset * 2
+                height: parent.height - 118
                 clip: true
                 spacing: 2
                 boundsBehavior: Flickable.StopAtBounds
                 model: launcherPopup.filteredApps
                 ScrollBar.vertical: ScrollBar {}
 
-                delegate: Item {
+                delegate: PondListRow {
                     id: appRow
                     required property var modelData
                     width: ListView.view.width
-                    height: 40
-
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: 8
-                        color: appRowHover.hovered ? minimap.style.drawerRowHover : "transparent"
+                    style: minimap.style
+                    rowHeight: minimap.style.compactRowHeight
+                    rowRadius: minimap.style.stackRowRadius
+                    onClicked: {
+                        appLibrary.launch(appRow.modelData.id)
+                        launcherPopup.close()
                     }
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
+                        anchors.leftMargin: minimap.style.spaceMd
+                        anchors.rightMargin: minimap.style.spaceMd
                         spacing: 10
 
                         Image {
@@ -856,15 +1335,7 @@ Item {
                             color: minimap.style.text
                             font.family: minimap.style.bodyFontFamily
                             font.weight: Font.Medium
-                            font.pixelSize: 13
-                        }
-                    }
-
-                    HoverHandler { id: appRowHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        onTapped: {
-                            appLibrary.launch(appRow.modelData.id)
-                            launcherPopup.close()
+                            font.pixelSize: minimap.style.fontBody
                         }
                     }
                 }

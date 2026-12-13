@@ -3,6 +3,7 @@
 
 # Logs & temporary backup files
 yasb.log
+yasb.log.*
 *.log
 *.bak
 
@@ -13,6 +14,7 @@ pond-settings-hotkey.txt
 pond-sysinfo.json
 pond-theme.txt
 pond-wallpaper.json
+pond-widgets.json
 
 # OS / Editor files
 .DS_Store

@@ -17,8 +17,8 @@ Item {
     component Settings: QtObject {
         required property Theme theme
         property int popupGap: 10
-        property int popupOpenDuration: 180
-        property int popupCloseDuration: 160
+        property int popupOpenDuration: theme.popup.openDuration
+        property int popupCloseDuration: theme.popup.closeDuration
     }
 
     required property BarBase bar
@@ -225,6 +225,7 @@ Item {
         width: pondNotifications.cardWidth
         height: parent.height
         style: pondNotifications.style
+        collapseWidthProgress: pondNotifications.widthProgress
 
         Item {
             id: primaryBlock
@@ -268,10 +269,11 @@ Item {
             clip: true
             visible: !pondNotifications.empty && pondNotifications.collapseProgress < 0.31
 
-            Rectangle {
-                width: 1
+            PondDivider {
+                style: pondNotifications.style
+                orientation: Qt.Vertical
                 height: 16
-                color: pondNotifications.style.notificationDivider
+                dividerColor: pondNotifications.style.notificationDivider
             }
 
             Repeater {
@@ -315,14 +317,14 @@ Item {
             y: 47 + (1 - pondNotifications.previewOpacity) * 4
             width: card.width
             height: Math.min(103, 36 + previewBody.height + 12)
-            radius: 16
+            radius: card.radius
             color: hovered ? pondNotifications.style.inlineHoverFill : pondNotifications.style.inlineFill
             opacity: pondNotifications.previewOpacity
             visible: pondNotifications.transientItem !== null && pondNotifications.inlineAmount > 0.01
             enabled: visible && pondNotifications.inlineAmount > 0.5
             antialiasing: true
 
-            Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+            Behavior on color { ColorAnimation { duration: pondNotifications.style.controlDuration; easing.type: Easing.OutCubic } }
 
             Text {
                 id: previewTime
@@ -394,14 +396,14 @@ Item {
         z: 3
         width: 16
         height: 16
-        radius: 4
+        radius: pondNotifications.style.radiusXs
         antialiasing: true
-        color: inlineCloseMouse.containsMouse ? "#777777" : "#555555"
+        color: inlineCloseMouse.containsMouse ? pondNotifications.style.menuCardHover : pondNotifications.style.menuCard
         opacity: previewCard.hovered && pondNotifications.inlineAmount > 0.7 ? 1 : 0
         visible: opacity > 0.001
 
-        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
-        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: pondNotifications.style.controlDuration; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: pondNotifications.style.controlDuration; easing.type: Easing.OutCubic } }
 
         Image {
             anchors.centerIn: parent
@@ -472,7 +474,7 @@ Item {
                 width: 280
                 height: popup.panelHeight
                 style: pondNotifications.style
-                borderRadius: 16
+                borderRadius: pondNotifications.style.panelRadius
                 // Original: gradient only in list mode (>= 2); single notification is the flat panelSurface
                 stops: popup.listMode ? pondNotifications.style.panelStops : []
 
@@ -484,26 +486,27 @@ Item {
                     color: pondNotifications.style.notificationText
                     opacity: 0.55
                     font.family: pondNotifications.style.bodyFontFamily
-                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                    font.pixelSize: pondNotifications.style.fontBody
                 }
 
                 // Header (shown only when >= 2 notifications)
                 Text {
-                    x: 16
-                    y: 16
+                    x: pondNotifications.style.spaceLg
+                    y: pondNotifications.style.spaceLg
                     height: 28
                     visible: popup.listMode
                     text: `${popup.itemCount} Notifications`
                     color: pondNotifications.style.notificationTitle
                     font.family: pondNotifications.style.titleFontFamily
                     font.weight: Font.Normal
-                    font.pixelSize: 20
+                    font.pixelSize: pondNotifications.style.fontSectionTitle
                 }
 
                 Text {
                     id: clearAllBtn
                     anchors.right: parent.right
-                    anchors.rightMargin: 16
+                    anchors.rightMargin: pondNotifications.style.spaceLg
                     y: 21
                     height: 19
                     visible: popup.listMode
@@ -512,9 +515,9 @@ Item {
                     opacity: clearAllMouse.containsMouse ? 1.0 : 0.5
                     font.family: pondNotifications.style.bodyFontFamily
                     font.weight: Font.Medium
-                    font.pixelSize: 13
+                    font.pixelSize: pondNotifications.style.fontBody
 
-                    Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: pondNotifications.style.controlDuration; easing.type: Easing.OutCubic } }
 
                     MouseArea {
                         id: clearAllMouse
@@ -529,13 +532,13 @@ Item {
                     }
                 }
 
-                Rectangle {
-                    x: 16
+                PondDivider {
+                    x: pondNotifications.style.spaceLg
                     y: 60
                     width: 248
-                    height: 1
                     visible: popup.listMode
-                    color: pondNotifications.style.notificationDivider
+                    style: pondNotifications.style
+                    dividerColor: pondNotifications.style.notificationDivider
                 }
             }
 
@@ -571,15 +574,15 @@ Item {
 
                     // Hover highlight pill (inset 4px inside 280px card -> radius 12 concentric)
                     Rectangle {
-                        x: 4
-                        y: 4
+                        x: pondNotifications.style.spaceXs
+                        y: pondNotifications.style.spaceXs
                         width: 272
-                        height: Math.max(0, rowCard.cardHeight - 8)
-                        radius: 12
+                        height: Math.max(0, rowCard.cardHeight - pondNotifications.style.spaceSm)
+                        radius: pondNotifications.style.rowRadius
                         color: pondNotifications.style.notificationHover
                         opacity: rowCard.hovered ? 1 : 0
                         antialiasing: true
-                        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: pondNotifications.style.controlDuration; easing.type: Easing.OutCubic } }
                     }
 
                     Image {
@@ -639,13 +642,13 @@ Item {
                         lineHeight: 16
                     }
 
-                    Rectangle {
-                        x: 16
+                    PondDivider {
+                        x: pondNotifications.style.spaceLg
                         y: rowCard.cardHeight - 1
                         width: 248
-                        height: 1
                         visible: popup.listMode && rowCard.index < popup.itemCount - 1
-                        color: pondNotifications.style.notificationDivider
+                        style: pondNotifications.style
+                        dividerColor: pondNotifications.style.notificationDivider
                     }
 
                     MouseArea {
@@ -668,7 +671,7 @@ Item {
                         z: 2
                         width: 24
                         height: 24
-                        radius: 4
+                        radius: pondNotifications.style.radiusXs
                         color: rowCloseMouse.containsMouse
                             ? pondNotifications.style.notificationCloseHover
                             : pondNotifications.style.notificationCloseFill
@@ -677,22 +680,19 @@ Item {
                         enabled: opacity > 0.5
                         antialiasing: true
 
-                        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: pondNotifications.style.controlDuration; easing.type: Easing.OutCubic } }
+                        Behavior on color { ColorAnimation { duration: pondNotifications.style.controlDuration; easing.type: Easing.OutCubic } }
 
-                        Image {
+                        PondIcon {
                             anchors.centerIn: parent
-                            width: 16
-                            height: 16
+                            style: pondNotifications.style
+                            size: 16
                             source: Qt.resolvedUrl("../PondShared/assets/close.svg")
-                            sourceSize: Qt.size(32, 32)
-                            layer.enabled: pondNotifications.style.translucent
-                            layer.effect: MultiEffect {
-                                colorization: 1
-                                colorizationColor: rowCloseMouse.containsMouse
-                                    ? pondNotifications.style.dismissHoverGlyph
-                                    : pondNotifications.style.dismissGlyph
-                            }
+                            tinted: pondNotifications.style.translucent
+                            forceTint: pondNotifications.style.translucent
+                            tintColor: rowCloseMouse.containsMouse
+                                ? pondNotifications.style.dismissHoverGlyph
+                                : pondNotifications.style.dismissGlyph
                         }
 
                         MouseArea {

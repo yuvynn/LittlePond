@@ -166,7 +166,7 @@ Item {
         width: pondWeather.cardWidth
         height: parent.height
         style: pondWeather.style
-        radius: pondWeather.style.translucent ? pondWeather.style.lerp(12, pondWeather.style.cardRadius, pondWeather.widthProgress) : pondWeather.style.cardRadius
+        collapseWidthProgress: pondWeather.widthProgress
 
         // Expanded layout (156 x 76) matching PondOS Weather card
         Item {
@@ -175,22 +175,16 @@ Item {
             visible: opacity > 0.001
 
             // Weather icon on top-left
-            Image {
+            PondIcon {
                 id: weatherIcon
-                x: 12
+                x: pondWeather.style.cardPadding
                 y: 14
-                width: 22
-                height: 22
+                style: pondWeather.style
+                size: 22
                 source: pondWeather.iconFor(forecast.condition)
-                sourceSize: Qt.size(44, 44)
-                fillMode: Image.PreserveAspectFit
-                smooth: true
+                tintColor: pondWeather.style.sidebarForeground
+                forceTint: true
                 opacity: forecast.ready ? 0.78 : 0.45
-                layer.enabled: true
-                layer.effect: MultiEffect {
-                    colorization: 1.0
-                    colorizationColor: pondWeather.style.sidebarForeground
-                }
             }
 
             // Humidity % next to icon
@@ -202,13 +196,13 @@ Item {
                 opacity: 0.72
                 font.family: pondWeather.style.bodyFontFamily
                 font.weight: Font.Medium
-                font.pixelSize: 13
+                font.pixelSize: pondWeather.style.fontBody
             }
 
             // Large light temperature on top-right
             Text {
                 anchors.right: parent.right
-                anchors.rightMargin: 12
+                anchors.rightMargin: pondWeather.style.cardPadding
                 y: 7
                 text: pondWeather.tempDisplay
                 color: pondWeather.style.sidebarForeground
@@ -220,16 +214,16 @@ Item {
 
             // Location name along bottom
             Text {
-                x: 12
+                x: pondWeather.style.cardPadding
                 y: 50
-                width: Math.max(0, card.width - 24)
+                width: Math.max(0, card.width - pondWeather.style.cardPadding * 2)
                 text: pondWeather.locationDisplay
                 elide: Text.ElideRight
                 color: pondWeather.style.sidebarForeground
                 opacity: 0.62
                 font.family: pondWeather.style.bodyFontFamily
                 font.weight: Font.Normal
-                font.pixelSize: 12
+                font.pixelSize: pondWeather.style.fontCaption
             }
         }
 
@@ -239,19 +233,14 @@ Item {
             spacing: 2
             visible: pondWeather.collapseProgress >= 0.56
 
-            Image {
+            PondIcon {
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: 18
-                height: 18
+                style: pondWeather.style
+                size: 18
                 source: pondWeather.iconFor(forecast.condition)
-                sourceSize: Qt.size(36, 36)
-                fillMode: Image.PreserveAspectFit
+                tintColor: pondWeather.style.sidebarForeground
+                forceTint: true
                 opacity: forecast.ready ? 0.85 : 0.45
-                layer.enabled: true
-                layer.effect: MultiEffect {
-                    colorization: 1.0
-                    colorizationColor: pondWeather.style.sidebarForeground
-                }
             }
 
             Text {
@@ -259,7 +248,7 @@ Item {
                 text: pondWeather.tempDisplay
                 color: pondWeather.style.sidebarForeground
                 font.family: pondWeather.style.monoFontFamily
-                font.pixelSize: 12
+                font.pixelSize: pondWeather.style.fontBody
             }
         }
 
@@ -325,7 +314,7 @@ Item {
 
             style: pondWeather.style
             opacity: popup.reveal
-            scale: 0.90 + popup.reveal * 0.10
+            scale: pondWeather.style.popupClosedScale + popup.reveal * (1 - pondWeather.style.popupClosedScale)
             transformOrigin: Item.TopLeft
             onCloseRequested: popup.close()
             onPagePopping: page => {
@@ -351,139 +340,106 @@ Item {
                 readonly property bool headerDividerVisible: false
 
                 implicitWidth: style.panelWidth
-                implicitHeight: Math.max(180, weatherLayout.implicitHeight + 36)
+                implicitHeight: Math.max(180, weatherLayout.implicitHeight + style.panelPadding * 2)
 
                 ColumnLayout {
                     id: weatherLayout
 
-                    x: 18
-                    y: 18
-                    width: parent.width - 36
-                    spacing: 12
+                    x: weatherRoot.style.panelPadding
+                    y: weatherRoot.style.panelPadding
+                    width: parent.width - weatherRoot.style.panelPadding * 2
+                    spacing: weatherRoot.style.spaceMd
 
-                    // Header: City + Region on left, Location & Refresh icon buttons on right
+                    // Header: clickable City + Region on left (no pin icon), single Refresh ghost button on right
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 8
+                        spacing: weatherRoot.style.spaceSm
 
-                        Column {
+                        Item {
                             Layout.fillWidth: true
-                            spacing: 4
+                            implicitHeight: headerLocCol.implicitHeight
 
-                            Text {
+                            Column {
+                                id: headerLocCol
                                 width: parent.width
-                                text: forecast.hasLocation ? (forecast.location.name || "Weather") : "Weather"
-                                elide: Text.ElideRight
-                                color: weatherRoot.style.text
-                                font.family: weatherRoot.style.titleFontFamily
-                                font.pixelSize: 20
+                                spacing: weatherRoot.style.spaceXs
+
+                                Text {
+                                    width: parent.width
+                                    text: forecast.hasLocation ? (forecast.location.name || "Weather") : "Weather"
+                                    elide: Text.ElideRight
+                                    color: weatherRoot.style.text
+                                    opacity: headerLocHover.hovered ? 0.85 : 1.0
+                                    font.family: weatherRoot.style.titleFontFamily
+                                    font.pixelSize: weatherRoot.style.fontSectionTitle
+
+                                    Behavior on opacity {
+                                        NumberAnimation { duration: weatherRoot.style.controlDuration; easing.type: Easing.OutCubic }
+                                    }
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    text: forecast.hasLocation
+                                        ? ((forecast.location.region ?? "") !== "" ? forecast.location.region : "Change location")
+                                        : "Set location"
+                                    elide: Text.ElideRight
+                                    color: weatherRoot.style.text
+                                    opacity: headerLocHover.hovered ? 0.9 : 0.55
+                                    font.family: weatherRoot.style.bodyFontFamily
+                                    font.pixelSize: weatherRoot.style.fontCaption
+
+                                    Behavior on opacity {
+                                        NumberAnimation { duration: weatherRoot.style.controlDuration; easing.type: Easing.OutCubic }
+                                    }
+                                }
                             }
 
-                            Text {
-                                visible: forecast.hasLocation && (forecast.location.region ?? "") !== ""
-                                width: parent.width
-                                text: forecast.location.region ?? ""
-                                elide: Text.ElideRight
-                                color: weatherRoot.style.text
-                                opacity: 0.55
-                                font.family: weatherRoot.style.bodyFontFamily
-                                font.pixelSize: 12
+                            HoverHandler {
+                                id: headerLocHover
+                                enabled: weatherRoot.interactive
+                                cursorShape: Qt.PointingHandCursor
+                            }
+
+                            TapHandler {
+                                enabled: weatherRoot.interactive
+                                onTapped: {
+                                    if (weatherRoot.stackController)
+                                        weatherRoot.stackController.push("chooseLocation", null)
+                                }
                             }
                         }
 
-                        Row {
-                            spacing: 8
-
-                            Rectangle {
-                                width: 32
-                                height: 32
-                                radius: 8
-                                color: locBtnHover.hovered ? weatherRoot.style.drawerHover : "transparent"
-
-                                Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
-
-                                Image {
-                                    anchors.centerIn: parent
-                                    width: 16
-                                    height: 16
-                                    source: Qt.resolvedUrl("../PondShared/assets/weather/location.svg")
-                                    sourceSize: Qt.size(32, 32)
-                                    fillMode: Image.PreserveAspectFit
-                                    opacity: locBtnHover.hovered ? 1.0 : 0.85
-                                    layer.enabled: true
-                                    layer.effect: MultiEffect {
-                                        colorization: 1.0
-                                        colorizationColor: weatherRoot.style.text
-                                    }
-                                }
-
-                                HoverHandler { id: locBtnHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
-                                    enabled: weatherRoot.interactive
-                                    onTapped: {
-                                        if (weatherRoot.stackController)
-                                            weatherRoot.stackController.push("chooseLocation", null)
-                                    }
-                                }
-                            }
-
-                            Rectangle {
-                                width: 32
-                                height: 32
-                                radius: 8
-                                color: refBtnHover.hovered ? weatherRoot.style.drawerHover : "transparent"
-
-                                Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
-
-                                Image {
-                                    anchors.centerIn: parent
-                                    width: 16
-                                    height: 16
-                                    source: Qt.resolvedUrl("../PondShared/assets/weather/refresh.svg")
-                                    sourceSize: Qt.size(32, 32)
-                                    fillMode: Image.PreserveAspectFit
-                                    opacity: forecast.loading ? 0.4 : (refBtnHover.hovered ? 1.0 : 0.85)
-                                    layer.enabled: true
-                                    layer.effect: MultiEffect {
-                                        colorization: 1.0
-                                        colorizationColor: weatherRoot.style.text
-                                    }
-                                }
-
-                                HoverHandler { id: refBtnHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
-                                    enabled: weatherRoot.interactive
-                                    onTapped: if (!forecast.loading) forecast.refresh()
-                                }
-                            }
+                        PondIconButton {
+                            style: weatherRoot.style
+                            variant: "ghost"
+                            iconWidth: 20
+                            iconHeight: 20
+                            iconSource: Qt.resolvedUrl("../PondShared/assets/weather/refresh.svg")
+                            forceTint: true
+                            enabled: weatherRoot.interactive && !forecast.loading
+                            onClicked: forecast.refresh()
                         }
                     }
 
-                    // Header divider
-                    Rectangle {
+                    PondDivider {
                         Layout.fillWidth: true
-                        implicitHeight: 1
-                        color: weatherRoot.style.outline
+                        style: weatherRoot.style
                     }
 
                     // Hero section: 80x80 icon + 48px temp + condition · low / high
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 16
+                        spacing: weatherRoot.style.spaceLg
 
-                        Image {
+                        PondIcon {
                             Layout.preferredWidth: 80
                             Layout.preferredHeight: 80
+                            style: weatherRoot.style
+                            size: 80
                             source: pondWeather.iconFor(forecast.condition)
-                            sourceSize: Qt.size(160, 160)
-                            fillMode: Image.PreserveAspectFit
-                            smooth: true
+                            forceTint: true
                             opacity: forecast.ready ? 0.92 : 0.45
-                            layer.enabled: true
-                            layer.effect: MultiEffect {
-                                colorization: 1.0
-                                colorizationColor: weatherRoot.style.text
-                            }
                         }
 
                         Column {
@@ -508,7 +464,7 @@ Item {
                                 color: weatherRoot.style.text
                                 opacity: 0.58
                                 font.family: weatherRoot.style.bodyFontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: weatherRoot.style.fontCaption
                             }
                         }
                     }
@@ -516,13 +472,13 @@ Item {
                     // Metrics strip: 3 columns separated by 1px vertical dividers
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 12
+                        spacing: weatherRoot.style.spaceMd
                         visible: forecast.ready
 
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
-                            spacing: 4
+                            spacing: weatherRoot.style.spaceXs
 
                             Text {
                                 Layout.fillWidth: true
@@ -530,7 +486,7 @@ Item {
                                 color: weatherRoot.style.text
                                 opacity: 0.58
                                 font.family: weatherRoot.style.bodyFontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: weatherRoot.style.fontCaption
                             }
                             Text {
                                 Layout.fillWidth: true
@@ -543,16 +499,17 @@ Item {
                             }
                         }
 
-                        Rectangle {
+                        PondDivider {
+                            style: weatherRoot.style
+                            orientation: Qt.Vertical
                             Layout.preferredWidth: 1
                             Layout.fillHeight: true
-                            color: weatherRoot.style.outline
                         }
 
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
-                            spacing: 4
+                            spacing: weatherRoot.style.spaceXs
 
                             Text {
                                 Layout.fillWidth: true
@@ -560,7 +517,7 @@ Item {
                                 color: weatherRoot.style.text
                                 opacity: 0.58
                                 font.family: weatherRoot.style.bodyFontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: weatherRoot.style.fontCaption
                             }
                             Text {
                                 Layout.fillWidth: true
@@ -573,16 +530,17 @@ Item {
                             }
                         }
 
-                        Rectangle {
+                        PondDivider {
+                            style: weatherRoot.style
+                            orientation: Qt.Vertical
                             Layout.preferredWidth: 1
                             Layout.fillHeight: true
-                            color: weatherRoot.style.outline
                         }
 
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
-                            spacing: 4
+                            spacing: weatherRoot.style.spaceXs
 
                             Text {
                                 Layout.fillWidth: true
@@ -590,7 +548,7 @@ Item {
                                 color: weatherRoot.style.text
                                 opacity: 0.58
                                 font.family: weatherRoot.style.bodyFontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: weatherRoot.style.fontCaption
                             }
                             Text {
                                 Layout.fillWidth: true
@@ -607,7 +565,7 @@ Item {
                     // 5-day forecast rows
                     Column {
                         Layout.fillWidth: true
-                        spacing: 4
+                        spacing: weatherRoot.style.spaceXs
                         visible: forecast.ready
 
                         Repeater {
@@ -617,44 +575,38 @@ Item {
                                 required property int index
                                 width: parent.width
                                 height: 32
-                                radius: 8
+                                radius: weatherRoot.style.stackRowRadius
                                 color: index === 0 ? weatherRoot.style.drawerFill : "transparent"
 
                                 Text {
-                                    x: 8
+                                    x: weatherRoot.style.spaceSm
                                     width: 80
                                     anchors.verticalCenter: parent.verticalCenter
                                     elide: Text.ElideRight
                                     text: index === 0 ? "Today" : Qt.locale().dayName(modelData.weekday, Locale.ShortFormat)
                                     color: weatherRoot.style.text
                                     font.family: weatherRoot.style.bodyFontFamily
-                                    font.pixelSize: 12
+                                    font.pixelSize: weatherRoot.style.fontCaption
                                 }
 
-                                Image {
+                                PondIcon {
                                     anchors.centerIn: parent
-                                    width: 16
-                                    height: 16
+                                    style: weatherRoot.style
+                                    size: 16
                                     source: pondWeather.iconFor(modelData.condition ?? "")
-                                    sourceSize: Qt.size(32, 32)
-                                    fillMode: Image.PreserveAspectFit
-                                    layer.enabled: true
-                                    layer.effect: MultiEffect {
-                                        colorization: 1.0
-                                        colorizationColor: weatherRoot.style.text
-                                    }
+                                    forceTint: true
                                 }
 
                                 Text {
                                     anchors.right: parent.right
-                                    anchors.rightMargin: 8
+                                    anchors.rightMargin: weatherRoot.style.spaceSm
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 80
                                     horizontalAlignment: Text.AlignRight
-                                    text: `${Number.isFinite(modelData.low) ? Math.round(modelData.low) + "°" : "--"} / ${Number.isFinite(modelData.high) ? Math.round(modelData.high) + "°" : "--"}`
+                                    text: `${Number.isFinite(modelData.low) ? Math.round(modelData.low) + "\u00b0" : "--"} / ${Number.isFinite(modelData.high) ? Math.round(modelData.high) + "\u00b0" : "--"}`
                                     color: weatherRoot.style.text
                                     font.family: weatherRoot.style.bodyFontFamily
-                                    font.pixelSize: 12
+                                    font.pixelSize: weatherRoot.style.fontCaption
                                 }
                             }
                         }
@@ -675,7 +627,7 @@ Item {
                 readonly property bool headerDividerVisible: false
 
                 implicitWidth: style.panelWidth
-                implicitHeight: Math.max(126, locLayout.implicitHeight + 36)
+                implicitHeight: Math.max(126, locLayout.implicitHeight + style.panelPadding * 2)
 
                 Component.onCompleted: {
                     searchField.text = ""
@@ -685,10 +637,10 @@ Item {
                 ColumnLayout {
                     id: locLayout
 
-                    x: 18
-                    y: 18
-                    width: parent.width - 36
-                    spacing: 12
+                    x: locRoot.style.panelPadding
+                    y: locRoot.style.panelPadding
+                    width: parent.width - locRoot.style.panelPadding * 2
+                    spacing: locRoot.style.spaceMd
 
                     Text {
                         Layout.fillWidth: true
@@ -696,21 +648,20 @@ Item {
                         elide: Text.ElideRight
                         color: locRoot.style.text
                         font.family: locRoot.style.titleFontFamily
-                        font.pixelSize: 20
+                        font.pixelSize: locRoot.style.fontSectionTitle
                     }
 
-                    Rectangle {
+                    PondDivider {
                         Layout.fillWidth: true
-                        implicitHeight: 1
-                        color: locRoot.style.outline
+                        style: locRoot.style
                     }
 
                     PondField {
                         id: searchField
                         Layout.fillWidth: true
-                        implicitHeight: 43
-                        radius: 10
                         style: locRoot.style
+                        showSearchIcon: true
+                        clearable: true
                         placeholderText: "Search for a city"
                         onTextChanged: forecast.search(text)
                         onAccepted: {
@@ -725,39 +676,37 @@ Item {
                     ListView {
                         Layout.fillWidth: true
                         visible: count > 0
-                        Layout.preferredHeight: Math.min(200, count * 42)
+                        Layout.preferredHeight: Math.min(200, count * (locRoot.style.compactRowHeight + locRoot.style.spaceXs))
                         clip: true
-                        spacing: 4
+                        spacing: locRoot.style.spaceXs
                         model: forecast.searchResults
 
-                        delegate: Rectangle {
+                        delegate: PondListRow {
                             id: placeRow
                             required property var modelData
                             width: ListView.view.width
-                            height: 38
-                            radius: 10
-                            color: placeHover.hovered ? locRoot.style.drawerRowHover : locRoot.style.drawerFill
+                            style: locRoot.style
+                            rowHeight: locRoot.style.compactRowHeight
+                            rowRadius: locRoot.style.stackRowRadius
+                            restFill: locRoot.style.drawerFill
+                            hoverFill: locRoot.style.drawerRowHover
+                            enabled: locRoot.interactive
+                            onClicked: {
+                                forecast.setLocation(placeRow.modelData)
+                                if (locRoot.stackController)
+                                    locRoot.stackController.pop(false)
+                            }
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                x: 12
-                                width: parent.width - 24
+                                x: locRoot.style.spaceMd
+                                width: parent.width - locRoot.style.spaceMd * 2
                                 elide: Text.ElideRight
                                 text: [placeRow.modelData.name, placeRow.modelData.region, placeRow.modelData.country]
                                     .filter(s => s && s.length > 0).join(", ")
                                 color: locRoot.style.text
                                 font.family: locRoot.style.bodyFontFamily
-                                font.pixelSize: 13
-                            }
-
-                            HoverHandler { id: placeHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler {
-                                enabled: locRoot.interactive
-                                onTapped: {
-                                    forecast.setLocation(placeRow.modelData)
-                                    if (locRoot.stackController)
-                                        locRoot.stackController.pop(false)
-                                }
+                                font.pixelSize: locRoot.style.fontBody
                             }
                         }
                     }

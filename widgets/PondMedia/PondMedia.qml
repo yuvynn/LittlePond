@@ -40,11 +40,11 @@ Item {
 
     Behavior on expandedTargetHeight {
         enabled: pondMedia.collapseProgress === 0
-        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: pondMedia.style.expandDuration; easing.type: Easing.OutCubic }
     }
     Behavior on collapsedTargetHeight {
         enabled: pondMedia.collapseProgress === 1
-        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: pondMedia.style.expandDuration; easing.type: Easing.OutCubic }
     }
 
     readonly property string displayTitle: player.available
@@ -92,9 +92,9 @@ Item {
         width: pondMedia.cardWidth
         height: parent.height
         style: pondMedia.style
-        classicColor: pondMedia.revealed ? "#262626" : pondMedia.style.sidebarBackground
+        classicColor: pondMedia.revealed ? pondMedia.style.sidebarButtonHover : pondMedia.style.sidebarBackground
         animateClassicColor: true
-        radius: pondMedia.style.translucent ? pondMedia.style.lerp(12, pondMedia.style.cardRadius, pondMedia.widthProgress) : pondMedia.style.cardRadius
+        collapseWidthProgress: pondMedia.widthProgress
 
         // Album cover (scales smoothly 40 -> 32 between expanded & collapsed)
         Item {
@@ -102,14 +102,14 @@ Item {
 
             readonly property real artSize: pondMedia.style.lerp(40, 32, pondMedia.widthProgress)
 
-            x: pondMedia.style.lerp(12, 8, pondMedia.widthProgress)
-            y: pondMedia.style.lerp(12, 8, pondMedia.heightProgress)
+            x: pondMedia.style.lerp(pondMedia.style.cardPadding, pondMedia.style.spaceSm, pondMedia.widthProgress)
+            y: pondMedia.style.lerp(pondMedia.style.cardPadding, pondMedia.style.spaceSm, pondMedia.heightProgress)
             width: artSize
             height: artSize
 
             Rectangle {
                 anchors.fill: parent
-                radius: 4
+                radius: pondMedia.style.radiusXs
                 color: pondMedia.style.sidebarBorder
                 visible: thumb.status !== Image.Ready
 
@@ -147,7 +147,7 @@ Item {
                 Rectangle {
                     id: artMask
                     anchors.fill: parent
-                    radius: 4
+                    radius: pondMedia.style.radiusXs
                     visible: false
                     layer.enabled: true
                 }
@@ -164,9 +164,9 @@ Item {
         // Metadata clipped neatly as card narrows, with marquee scroll + pause when text overflows
         Item {
             id: metaBox
-            x: artwork.x + artwork.width + 8
+            x: artwork.x + artwork.width + pondMedia.style.spaceSm
             y: artwork.y
-            width: Math.max(0, card.width - x - 12)
+            width: Math.max(0, card.width - x - pondMedia.style.cardPadding)
             height: 38
             clip: true
 
@@ -240,7 +240,7 @@ Item {
                     text: pondMedia.displayTitle
                     textColor: pondMedia.style.sidebarForeground
                     fontWeight: Font.Medium
-                    pixelSize: 13
+                    pixelSize: pondMedia.style.fontBody
                 }
 
                 MarqueeText {
@@ -250,7 +250,7 @@ Item {
                     textColor: pondMedia.style.sidebarForeground
                     textOpacity: 0.5
                     fontWeight: Font.Normal
-                    pixelSize: 12
+                    pixelSize: pondMedia.style.fontCaption
                 }
             }
         }
@@ -281,7 +281,7 @@ Item {
                     sourceSize: Qt.size(40, 40)
                     fillMode: Image.PreserveAspectFit
                     opacity: mbtn.available ? (mHover.hovered ? 1.0 : mbtn.restingOpacity) : 0.35
-                    Behavior on opacity { NumberAnimation { duration: 120 } }
+                    Behavior on opacity { NumberAnimation { duration: pondMedia.style.controlDuration; easing.type: Easing.OutCubic } }
                 }
 
                 HoverHandler { id: mHover; enabled: mbtn.available; cursorShape: Qt.PointingHandCursor }

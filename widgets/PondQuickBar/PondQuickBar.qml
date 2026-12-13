@@ -43,9 +43,28 @@ Item {
 
     readonly property real cardWidth: ("cardWidth" in bar) ? bar.cardWidth : style.cardExpandedWidth
     readonly property real collapseProgress: ("collapseProgress" in bar) ? bar.collapseProgress : 0
+    readonly property real widthProgress: style.collapseWidth(collapseProgress)
+    readonly property real heightProgress: style.collapseHeight(collapseProgress)
     readonly property bool collapsed: collapseProgress >= 0.56
 
-    property bool dndEnabled: false
+    NotificationCenter {
+        id: dndCenter
+        Component.onCompleted: dndCenter.refresh()
+    }
+    DoNotDisturb { id: dndFallback }
+
+    readonly property bool dndEnabled: dndCenter.doNotDisturbAvailable
+        ? dndCenter.doNotDisturb
+        : (dndFallback.status === "priority" || dndFallback.status === "alarms")
+
+    function toggleDnd() {
+        if (dndCenter.doNotDisturbAvailable) {
+            dndCenter.setDoNotDisturb(!dndCenter.doNotDisturb)
+            Qt.callLater(() => dndCenter.refresh())
+        } else {
+            dndFallback.toggle("priority")
+        }
+    }
 
     // Pomodoro state & YASB 3.0 settings
     property int workDuration: settings.workDuration
@@ -189,13 +208,14 @@ Item {
     property real expandedHeight: showPomoDrawer ? 80 : 48
     Behavior on expandedHeight {
         enabled: pondQuickBar.collapseProgress <= 0.001
-        NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: pondQuickBar.style.expandDuration; easing.type: Easing.OutCubic }
     }
+    readonly property real targetHeight: style.lerp(expandedHeight, 132, heightProgress)
 
     implicitWidth: cardWidth
-    implicitHeight: expandedHeight
+    implicitHeight: targetHeight
     width: implicitWidth
-    height: expandedHeight
+    height: targetHeight
 
     AudioInput {
         id: mic
@@ -222,26 +242,17 @@ Item {
         width: pondQuickBar.cardWidth
         height: parent.height
         style: pondQuickBar.style
+        collapseWidthProgress: pondQuickBar.widthProgress
 
-        readonly property real outerCorner: Math.max(4, card.radius - 4)
+        readonly property real outerCorner: Math.max(pondQuickBar.style.radiusXs, card.radius - 4)
 
-        component QuickSvgIcon: Image {
-            id: qIcon
+        component QuickSvgIcon: PondIcon {
             required property string asset
-            property color tintColor: pondQuickBar.style.sidebarForeground
-            property real iconSize: 14
-
-            width: iconSize
-            height: iconSize
+            style: pondQuickBar.style
             source: Qt.resolvedUrl("assets/" + asset)
-            sourceSize: Qt.size(28, 28)
-            fillMode: Image.PreserveAspectFit
-            smooth: true
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                colorization: 1.0
-                colorizationColor: qIcon.tintColor
-            }
+            size: 14
+            tintColor: pondQuickBar.style.sidebarForeground
+            forceTint: true
         }
 
         // Top Pomodoro timer banner (expands card upward when Pomodoro is active)
@@ -325,7 +336,7 @@ Item {
                     : (micMouse.containsMouse ? pondQuickBar.style.sidebarButtonHover : pondQuickBar.style.sidebarButtonRest)
 
                 Behavior on color {
-                    ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+                    ColorAnimation { duration: pondQuickBar.style.controlDuration; easing.type: Easing.OutCubic }
                 }
 
                 QuickSvgIcon {
@@ -358,7 +369,7 @@ Item {
                     : (dndMouse.containsMouse ? pondQuickBar.style.sidebarButtonHover : pondQuickBar.style.sidebarButtonRest)
 
                 Behavior on color {
-                    ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+                    ColorAnimation { duration: pondQuickBar.style.controlDuration; easing.type: Easing.OutCubic }
                 }
 
                 QuickSvgIcon {
@@ -373,7 +384,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: pondQuickBar.dndEnabled = !pondQuickBar.dndEnabled
+                    onClicked: pondQuickBar.toggleDnd()
                 }
             }
 
@@ -393,13 +404,13 @@ Item {
                     : (pomoMouse.containsMouse ? pondQuickBar.style.sidebarButtonHover : pondQuickBar.style.sidebarButtonRest)
 
                 Behavior on color {
-                    ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+                    ColorAnimation { duration: pondQuickBar.style.controlDuration; easing.type: Easing.OutCubic }
                 }
 
                 QuickSvgIcon {
                     anchors.centerIn: parent
                     asset: "pomodoro.svg"
-                    iconSize: 14
+                    size: 14
                     tintColor: pondQuickBar.pomodoroRunning
                         ? pondQuickBar.style.accent
                         : pondQuickBar.style.sidebarForeground
@@ -422,41 +433,140 @@ Item {
             }
         }
 
-        // Collapsed: compact Pomodoro / Mic indicator
-        Item {
+        // Collapsed: 3 vertical buttons (Mic, DND, Pomodoro) matching PondControls
+        Column {
             anchors.centerIn: parent
-            width: 40
-            height: 40
+            spacing: 2
             visible: pondQuickBar.collapsed
 
-            Column {
-                anchors.centerIn: parent
-                spacing: 1
-                visible: pondQuickBar.pomodoroRunning
+            // 1. Microphone toggle
+            Rectangle {
+                width: 40
+                height: 40
+                topLeftRadius: card.outerCorner
+                topRightRadius: card.outerCorner
+                bottomLeftRadius: 4
+                bottomRightRadius: 4
+                color: mic.muted
+                    ? pondQuickBar.style.sidebarButtonSelected
+                    : (cMicMouse.containsMouse ? pondQuickBar.style.sidebarButtonHover : pondQuickBar.style.sidebarButtonRest)
 
-                QuickSvgIcon {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    asset: "pomodoro.svg"
-                    iconSize: 11
-                    tintColor: pondQuickBar.style.accent
+                Behavior on color {
+                    ColorAnimation { duration: pondQuickBar.style.controlDuration; easing.type: Easing.OutCubic }
                 }
 
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: pondQuickBar.formatTime(pondQuickBar.pomodoroSeconds)
-                    font.family: pondQuickBar.style.monoFontFamily
-                    font.pixelSize: 9
-                    font.weight: Font.DemiBold
-                    color: pondQuickBar.style.accent
+                QuickSvgIcon {
+                    anchors.centerIn: parent
+                    asset: mic.muted ? "mic-mute.svg" : "mic.svg"
+                    tintColor: mic.muted ? pondQuickBar.style.accent : pondQuickBar.style.sidebarForeground
+                    opacity: !mic.available ? 0.35
+                        : (mic.muted || cMicMouse.containsMouse || pondQuickBar.style.translucent ? 1.0 : 0.6)
+                }
+
+                MouseArea {
+                    id: cMicMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (mic.available)
+                            mic.setMuted(!mic.muted)
+                    }
                 }
             }
 
-            QuickSvgIcon {
-                anchors.centerIn: parent
-                visible: !pondQuickBar.pomodoroRunning
-                asset: mic.muted ? "mic-mute.svg" : "mic.svg"
-                tintColor: mic.muted ? pondQuickBar.style.accent : pondQuickBar.style.sidebarForeground
-                opacity: !mic.available ? 0.35 : (mic.muted || pondQuickBar.style.translucent ? 1.0 : 0.6)
+            // 2. Do Not Disturb toggle
+            Rectangle {
+                width: 40
+                height: 40
+                radius: 4
+                color: pondQuickBar.dndEnabled
+                    ? pondQuickBar.style.sidebarButtonSelected
+                    : (cDndMouse.containsMouse ? pondQuickBar.style.sidebarButtonHover : pondQuickBar.style.sidebarButtonRest)
+
+                Behavior on color {
+                    ColorAnimation { duration: pondQuickBar.style.controlDuration; easing.type: Easing.OutCubic }
+                }
+
+                QuickSvgIcon {
+                    anchors.centerIn: parent
+                    asset: pondQuickBar.dndEnabled ? "dnd-active.svg" : "dnd.svg"
+                    tintColor: pondQuickBar.dndEnabled ? pondQuickBar.style.accent : pondQuickBar.style.sidebarForeground
+                    opacity: pondQuickBar.dndEnabled || cDndMouse.containsMouse || pondQuickBar.style.translucent ? 1.0 : 0.6
+                }
+
+                MouseArea {
+                    id: cDndMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: pondQuickBar.toggleDnd()
+                }
+            }
+
+            // 3. Pomodoro button (Left-click: popup, Right-click: Start/Pause)
+            Rectangle {
+                id: cPomoBtn
+                readonly property bool pomoPopupOpen: pondQuickBar.pomoPopup !== null && pondQuickBar.pomoPopup.visible
+
+                width: 40
+                height: 40
+                topLeftRadius: 4
+                topRightRadius: 4
+                bottomLeftRadius: card.outerCorner
+                bottomRightRadius: card.outerCorner
+                color: pomoPopupOpen
+                    ? pondQuickBar.style.sidebarButtonSelected
+                    : (cPomoMouse.containsMouse ? pondQuickBar.style.sidebarButtonHover : pondQuickBar.style.sidebarButtonRest)
+
+                Behavior on color {
+                    ColorAnimation { duration: pondQuickBar.style.controlDuration; easing.type: Easing.OutCubic }
+                }
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 1
+                    visible: pondQuickBar.pomodoroActive
+
+                    QuickSvgIcon {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        asset: "pomodoro.svg"
+                        size: 11
+                        tintColor: pondQuickBar.pomodoroRunning ? pondQuickBar.style.accent : pondQuickBar.style.sidebarForeground
+                    }
+
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: pondQuickBar.formatTime(pondQuickBar.pomodoroSeconds)
+                        font.family: pondQuickBar.style.monoFontFamily
+                        font.pixelSize: pondQuickBar.style.fontMicro
+                        font.weight: Font.DemiBold
+                        color: pondQuickBar.pomodoroRunning ? pondQuickBar.style.accent : pondQuickBar.style.sidebarForeground
+                    }
+                }
+
+                QuickSvgIcon {
+                    anchors.centerIn: parent
+                    visible: !pondQuickBar.pomodoroActive
+                    asset: "pomodoro.svg"
+                    size: 14
+                    tintColor: pondQuickBar.style.sidebarForeground
+                    opacity: (cPomoBtn.pomoPopupOpen || cPomoMouse.containsMouse || pondQuickBar.style.translucent) ? 1.0 : 0.6
+                }
+
+                MouseArea {
+                    id: cPomoMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: mouse => {
+                        if (mouse.button === Qt.RightButton)
+                            pondQuickBar.togglePomodoro()
+                        else
+                            pondQuickBar.togglePomoPopup()
+                    }
+                }
             }
         }
     }

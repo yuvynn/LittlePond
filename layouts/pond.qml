@@ -45,7 +45,12 @@ Bar {
         clock: "",
         battery: "",
         weather: "",
-        notifications: ""
+        notifications: "",
+        obs: "",
+        obsRecord: "",
+        obsStream: "",
+        gpu: "",
+        todo: ""
     })
     property var keybinds: readSavedKeybinds()
 
@@ -128,6 +133,230 @@ Bar {
 
     Process {
         id: clockSaveProc
+    }
+
+    // Custom Widget Manager (all widgets except core PondOS widgets can be toggled ON/OFF)
+    readonly property var protectedWidgets: [
+        "PondClock",
+        "PondMinimap",
+        "PondControls",
+        "PondNotifications",
+        "PondMedia",
+        "PondShared"
+    ]
+    property var disabledWidgets: readDisabledWidgets()
+    property var customWidgetsList: []
+
+    function readDisabledWidgets(): var {
+        const raw = FileStore.read(FileStore.resolve("pond-widgets.json"))
+        if (raw && raw.trim().length > 0) {
+            try {
+                const parsed = JSON.parse(raw)
+                if (parsed && typeof parsed === "object" && Array.isArray(parsed.disabled))
+                    return parsed.disabled.filter(x => typeof x === "string" && x.length > 0 && x.indexOf(",") < 0)
+            } catch (e) {}
+        }
+        return []
+    }
+
+    function saveDisabledWidgets() {
+        const statePath = FileStore.resolve("pond-widgets.json")
+        if (!statePath)
+            return
+        const safePath = statePath.replace(/'/g, "''")
+        const safeJson = JSON.stringify({ disabled: disabledWidgets }).replace(/'/g, "''")
+        const ps = `[IO.File]::WriteAllText('${safePath}','${safeJson}',(New-Object Text.UTF8Encoding $false))`
+        if (widgetSaveProc.running)
+            widgetSaveProc.kill()
+        widgetSaveProc.command = ["powershell.exe", "-NoProfile", "-Command", ps]
+        widgetSaveProc.run()
+    }
+
+    function formatWidgetTitle(rawName: string): string {
+        if (!rawName)
+            return ""
+        if (rawName === "PondSystem")
+            return "System Monitor"
+        let s = rawName.startsWith("Pond") && rawName.length > 4 ? rawName.slice(4) : rawName
+        s = s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim()
+        return s || rawName
+    }
+
+    function collectSlotWidgets(): var {
+        const map = ({})
+        for (let s = 0; s < slots.length; s++) {
+            const slot = slots[s]
+            if (!slot || !slot.content)
+                continue
+            const kids = slot.content.children
+            for (let i = 0; i < kids.length; i++) {
+                const loader = kids[i]
+                if (!loader || !("modelData" in loader) || !loader.modelData || !loader.modelData.name)
+                    continue
+                const wName = String(loader.modelData.name)
+                if (protectedWidgets.indexOf(wName) >= 0)
+                    continue
+                map[wName] = {
+                    name: wName,
+                    title: formatWidgetTitle(wName),
+                    slot: slot.name,
+                    inConfig: true,
+                    enabled: disabledWidgets.indexOf(wName) < 0
+                }
+            }
+        }
+        return map
+    }
+
+    function syncSlotWidgetLoaders() {
+        for (let s = 0; s < slots.length; s++) {
+            const slot = slots[s]
+            if (!slot || !slot.content)
+                continue
+            const kids = slot.content.children
+            for (let i = 0; i < kids.length; i++) {
+                const loader = kids[i]
+                if (!loader || !("modelData" in loader) || !loader.modelData || !loader.modelData.name)
+                    continue
+                const wName = String(loader.modelData.name)
+                const isProtected = protectedWidgets.indexOf(wName) >= 0
+                const shouldEnable = isProtected || disabledWidgets.indexOf(wName) < 0
+                if (!shouldEnable && loader.active) {
+                    loader.active = false
+                } else if (shouldEnable && !loader.active) {
+                    loader.active = true
+                    loader.setSource(loader.modelData.url, { bar: pondBar })
+                }
+            }
+        }
+        // Keep customWidgetsList enabled flags up to date immediately
+        if (customWidgetsList && customWidgetsList.length > 0) {
+            customWidgetsList = customWidgetsList.map(it => ({
+                name: it.name,
+                title: it.title,
+                slot: it.slot,
+                inConfig: it.inConfig,
+                enabled: disabledWidgets.indexOf(it.name) < 0
+            }))
+        } else {
+            const m = collectSlotWidgets()
+            const arr = []
+            for (const k in m)
+                arr.push(m[k])
+            customWidgetsList = arr
+        }
+    }
+
+    function refreshCustomWidgets() {
+        const slotMap = collectSlotWidgets()
+        const initial = []
+        for (const k in slotMap)
+            initial.push(slotMap[k])
+        customWidgetsList = initial
+
+        const widgetsDir = FileStore.resolve("widgets")
+        if (!widgetsDir)
+            return
+        const safeDir = widgetsDir.replace(/'/g, "''")
+        const ps = `$d='${safeDir}'; $items=@(Get-ChildItem -LiteralPath $d -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName ($_.Name + '.qml')) } | Sort-Object Name | Select-Object -ExpandProperty Name); @{ folders=$items } | ConvertTo-Json -Compress`
+        if (widgetScanProc.running)
+            widgetScanProc.kill()
+        widgetScanProc.command = ["powershell.exe", "-NoProfile", "-Command", ps]
+        widgetScanProc.run()
+    }
+
+    function registerWidgetInConfig(wName: string) {
+        const cfgPath = FileStore.resolve("config.yaml")
+        if (!cfgPath || !wName)
+            return
+        const safeCfg = cfgPath.replace(/'/g, "''")
+        const safeName = wName.replace(/'/g, "''")
+        const ps = `$p='${safeCfg}'; $w='${safeName}'; $c=[IO.File]::ReadAllText($p); if ($c -notmatch ('(?m)^\\s*-\\s*' + [regex]::Escape($w) + '\\s*$')) { $u=[regex]::Replace($c,'(?m)^(\\s*top:\\s*\\r?\\n)',('$1        - ' + $w + [Environment]::NewLine)); [IO.File]::WriteAllText($p,$u,(New-Object Text.UTF8Encoding $false)) }`
+        if (widgetCfgProc.running)
+            widgetCfgProc.kill()
+        widgetCfgProc.command = ["powershell.exe", "-NoProfile", "-Command", ps]
+        widgetCfgProc.run()
+    }
+
+    function setCustomWidgetEnabled(wName: string, enabled: bool) {
+        if (!wName || protectedWidgets.indexOf(wName) >= 0)
+            return
+        const next = disabledWidgets.filter(x => x !== wName)
+        if (!enabled)
+            next.push(wName)
+        disabledWidgets = next
+        saveDisabledWidgets()
+
+        const slotMap = collectSlotWidgets()
+        if (enabled && !(wName in slotMap)) {
+            registerWidgetInConfig(wName)
+        }
+        syncSlotWidgetLoaders()
+    }
+
+    Process {
+        id: widgetSaveProc
+    }
+
+    Process {
+        id: widgetCfgProc
+    }
+
+    Process {
+        id: widgetScanProc
+        format: "json"
+        onFinished: {
+            const res = widgetScanProc.data
+            const rawFolders = res && res.folders ? res.folders : null
+            const diskNames = []
+            if (typeof rawFolders === "string") {
+                const parts = rawFolders.split(",")
+                for (let j = 0; j < parts.length; j++) {
+                    const p = parts[j].trim()
+                    if (p) diskNames.push(p)
+                }
+            } else if (rawFolders && typeof rawFolders.length === "number") {
+                for (let j = 0; j < rawFolders.length; j++)
+                    diskNames.push(String(rawFolders[j]))
+            }
+            const slotMap = pondBar.collectSlotWidgets()
+            const seen = ({})
+            const combined = []
+            for (const k in slotMap) {
+                seen[k] = true
+                combined.push(slotMap[k])
+            }
+            for (let i = 0; i < diskNames.length; i++) {
+                const name = String(diskNames[i] || "")
+                if (!name || pondBar.protectedWidgets.indexOf(name) >= 0 || seen[name])
+                    continue
+                seen[name] = true
+                combined.push({
+                    name: name,
+                    title: pondBar.formatWidgetTitle(name),
+                    slot: "not in config",
+                    inConfig: false,
+                    enabled: false
+                })
+            }
+            pondBar.customWidgetsList = combined
+        }
+    }
+
+    Connections {
+        target: pondBar.topSlot ? pondBar.topSlot.content : null
+        ignoreUnknownSignals: true
+        function onChildrenChanged() { Qt.callLater(pondBar.syncSlotWidgetLoaders) }
+    }
+    Connections {
+        target: pondBar.centerSlot ? pondBar.centerSlot.content : null
+        ignoreUnknownSignals: true
+        function onChildrenChanged() { Qt.callLater(pondBar.syncSlotWidgetLoaders) }
+    }
+    Connections {
+        target: pondBar.bottomSlot ? pondBar.bottomSlot.content : null
+        ignoreUnknownSignals: true
+        function onChildrenChanged() { Qt.callLater(pondBar.syncSlotWidgetLoaders) }
     }
 
     // Dynamic Daylight Gradient & Custom Wallpaper Manager (single fixed file = 1 Windows Recent slot)
@@ -418,7 +647,11 @@ Bar {
     }
 
     Component.onCompleted: {
-        Qt.callLater(() => { animReady = true })
+        Qt.callLater(() => {
+            animReady = true
+            syncSlotWidgetLoaders()
+            refreshCustomWidgets()
+        })
         readWallpaperState()
         Qt.callLater(() => {
             if (wallpaperDynamicEnabled)
@@ -561,6 +794,12 @@ Bar {
                     continue
                 const _wx = widget.x
                 const _wy = widget.y
+                if ("cardShapes" in widget) {
+                    const multi = widget.cardShapes()
+                    for (let k = 0; k < multi.length; k++)
+                        shapes.push(multi[k])
+                    continue
+                }
                 const w = Math.round(("cardWidth" in widget) ? widget.cardWidth : targetCardW)
                 const h = Math.round(widget.height)
                 if (w <= 0 || h <= 0)
@@ -726,9 +965,9 @@ Bar {
 
                     Rectangle {
                         anchors.fill: parent
-                        radius: 10
+                        radius: menuStyle.radiusLg
                         color: itemMouse.containsMouse ? menuStyle.drawerRowHover : "transparent"
-                        Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+                        Behavior on color { ColorAnimation { duration: menuStyle.controlDuration; easing.type: Easing.OutCubic } }
                     }
 
                     Text {
@@ -756,7 +995,7 @@ Bar {
                         color: menuStyle.text
                         font.family: menuStyle.bodyFontFamily
                         font.weight: Font.Medium
-                        font.pixelSize: 13
+                        font.pixelSize: menuStyle.fontBody
                     }
 
                     MouseArea {

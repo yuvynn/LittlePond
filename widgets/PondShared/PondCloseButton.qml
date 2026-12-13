@@ -21,17 +21,17 @@ Item {
     Rectangle {
         id: bg
         anchors.fill: parent
-        radius: 12
+        radius: root.style.rowRadius
         color: closeHover.hovered ? root.style.closeHover : root.style.closeFill
         border.width: root.style.translucent && !closeHover.hovered ? 0 : 1
         border.color: closeHover.hovered ? root.style.closeHoverBorder : root.style.closeBorder
         antialiasing: true
 
         Behavior on color {
-            ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+            ColorAnimation { duration: root.style.controlDuration; easing.type: Easing.OutCubic }
         }
         Behavior on border.color {
-            ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+            ColorAnimation { duration: root.style.controlDuration; easing.type: Easing.OutCubic }
         }
 
         // Gradient-fading PanelBorder when translucent and resting

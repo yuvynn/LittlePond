@@ -1,8 +1,18 @@
 import QtQuick
 import Yasb.Themes
 
-// Adapts YASB's Theme into exact PondOS color, typography, and motion tokens.
-// Supports instant live switching via `overrideName` without reloading YASB.
+// ============================================================================
+// PondStyle — Single Source of Truth for LittlePond (YASB 3.0 / Qt Quick)
+// Sections:
+//   1. Theme Resolution & Typography Families
+//   2. Standardized Typography Scale
+//   3. Standardized Spacing, Padding & Layout Scale
+//   4. Standardized Corner Radius Scale
+//   5. Standardized Control Dimensions
+//   6. Motion & Animation Scale
+//   7. Semantic Color Tokens & Elevation Shadows
+//   8. Theme Palettes & Math Helpers
+// ============================================================================
 QtObject {
     id: style
 
@@ -13,13 +23,98 @@ QtObject {
     readonly property string pondName: overrideName.length > 0 ? overrideName : (raw && raw.pondName ? raw.pondName : "daylight")
     readonly property var pal: paletteFor(pondName)
 
+    // ------------------------------------------------------------------------
+    // 1. Theme Mode & Typography Families
+    // ------------------------------------------------------------------------
     readonly property bool translucent: pal.translucent
     readonly property string bodyFontFamily: raw && raw.pondBodyFontFamily ? raw.pondBodyFontFamily : (theme && theme.popup ? theme.popup.font.family : "Onest")
     readonly property string titleFontFamily: raw && raw.pondTitleFontFamily ? raw.pondTitleFontFamily : "ABC Gramercy Variable Unlicensed Trial"
     readonly property string monoFontFamily: raw && raw.pondMonoFontFamily ? raw.pondMonoFontFamily : "Consolas"
 
+    // ------------------------------------------------------------------------
+    // 2. Standardized Typography Scale (font.pixelSize)
+    // ------------------------------------------------------------------------
+    readonly property int fontMicro: 10
+    readonly property int fontSmall: 11
+    readonly property int fontCaption: 12
+    readonly property int fontBody: 13
+    readonly property int fontSubhead: 14
+    readonly property int fontButton: 15
+    readonly property int fontSectionTitle: 20
+    readonly property int fontModalTitle: 32
+    readonly property real modalTitleLetterSpacing: -0.64
+
+    // ------------------------------------------------------------------------
+    // 3. Standardized Spacing, Padding & Layout Scale
+    // ------------------------------------------------------------------------
+    readonly property int spaceXs: 4
+    readonly property int spaceSm: 8
+    readonly property int spaceMd: 12
+    readonly property int spaceLg: 16
+    readonly property int spaceXl: 20
+    readonly property int cardPadding: 12
+    readonly property int cardGap: 6
+    readonly property int popupGap: 10
+    readonly property int panelPadding: 20
+    readonly property int stackInset: 8
+    readonly property int modalPadding: 20
+    readonly property int modalContentPadding: 30
+    readonly property int modalRowPadding: 16
+
+    // ------------------------------------------------------------------------
+    // 4. Standardized Corner Radius Scale
+    // ------------------------------------------------------------------------
+    readonly property int radiusXs: 4
+    readonly property int radiusSm: 6
+    readonly property int radiusMd: 8
+    readonly property int radiusLg: 10
+    readonly property int cardExpandedRadius: 12
+    readonly property int cardRadius: 16
+    readonly property int panelRadius: 16
+    readonly property int stackRowRadius: concentricRadius(panelRadius, stackInset)
+    readonly property int modalRadius: 32
+    readonly property int rowRadius: concentricRadius(modalRadius, modalPadding)
+    readonly property int radiusPill: 24
+
+    // ------------------------------------------------------------------------
+    // 5. Standardized Control Dimensions
+    // ------------------------------------------------------------------------
+    readonly property int cardExpandedWidth: 156
+    readonly property int cardCollapsedWidth: 48
+    readonly property int panelWidth: 316
+    readonly property int modalWidth: 580
+    readonly property int rowWidth: 300
+    readonly property int rowHeight: 44
+    readonly property int compactRowHeight: 40
+    readonly property int audioRowHeight: compactRowHeight
+    readonly property int modalRowHeight: 52
+    readonly property int modalCompactRowHeight: 48
+    readonly property int fieldWidth: 276
+    readonly property int fieldHeight: 44
+    readonly property int buttonPrimaryHeight: 48
+    readonly property int buttonSecondaryHeight: 40
+    readonly property int buttonCompactHeight: 36
+    readonly property int iconButtonSize: 32
+    readonly property int iconButtonCompactSize: 24
+    readonly property int segmentedHeight: 34
+
+    // ------------------------------------------------------------------------
+    // 6. Motion & Animation Scale
+    // ------------------------------------------------------------------------
+    readonly property int openDuration: 220
+    readonly property int closeDuration: 180
+    readonly property int pageDuration: 350
+    readonly property int controlDuration: 120
+    readonly property int expandDuration: 160
+    readonly property int progressDuration: 250
+    readonly property real popupClosedScale: 0.90
+
+    // ------------------------------------------------------------------------
+    // 7. Semantic Color Tokens & Elevation Shadows
+    // ------------------------------------------------------------------------
     readonly property color text: pal.text
     readonly property color accent: pal.accent
+    readonly property color accentHover: Qt.lighter(accent, 1.06)
     readonly property color accentText: "#4F3D64"
 
     readonly property color surface: pal.surface
@@ -34,6 +129,11 @@ QtObject {
     readonly property color menuRowHover: pal.menuRowHover
     readonly property color errorText: pal.errorText
     readonly property color outline: Qt.rgba(1, 1, 1, 0.10)
+    readonly property color subtleBorder: Qt.rgba(1, 1, 1, 0.15)
+    readonly property color subtleSurface: Qt.rgba(1, 1, 1, 0.08)
+    readonly property color subtleHover: Qt.rgba(1, 1, 1, 0.12)
+    readonly property color subtleHoverStrong: Qt.rgba(1, 1, 1, 0.15)
+    readonly property color scrollShadeColor: Qt.rgba(0, 0, 0, 0.20)
 
     readonly property var panelStops: pal.panelStops
     readonly property var calendarStops: pal.calendarStops
@@ -109,29 +209,11 @@ QtObject {
     readonly property color enabledSurface: "#0C3723"
     readonly property color enabledMark: "#B0FF4F"
     readonly property color chargeGreen: "#CBE25B"
+    readonly property color balancedAccent: "#D1C9FF"
     readonly property color lowAmber: "#FFE51D"
+    readonly property color dangerRed: "#EF5350"
+    readonly property color recRed: "#FA6D80"
 
-    readonly property int cardExpandedWidth: 156
-    readonly property int cardCollapsedWidth: 48
-    readonly property int cardRadius: 16
-    readonly property int cardGap: 6
-    readonly property int panelWidth: 316
-    readonly property int panelRadius: 16
-    readonly property int panelPadding: 20
-    readonly property int stackInset: 8
-    readonly property int stackRowRadius: concentricRadius(panelRadius, stackInset)
-    readonly property int modalWidth: 580
-    readonly property int modalRadius: 32
-    readonly property int modalPadding: 20
-    readonly property int rowRadius: concentricRadius(modalRadius, modalPadding)
-    readonly property int rowWidth: 300
-    readonly property int rowHeight: 44
-    readonly property int audioRowHeight: 40
-    readonly property int fieldWidth: 276
-    readonly property int fieldHeight: 44
-    readonly property int openDuration: 220
-    readonly property int pageDuration: 350
-    readonly property int controlDuration: 120
     readonly property var frontShadows: [
         { x: 0, y: -21, blur: 33.5, alpha: 0.06 },
         { x: 0, y: 23, blur: 27.5, alpha: 0.08 },
@@ -154,6 +236,9 @@ QtObject {
         { x: 0, y: 9, blur: 10, alpha: 0.15 }
     ]
 
+    // ------------------------------------------------------------------------
+    // 8. Theme Palettes & Math Helpers
+    // ------------------------------------------------------------------------
     function concentricRadius(outerRadius: real, padding: real): real {
         return Math.max(0, outerRadius - padding)
     }

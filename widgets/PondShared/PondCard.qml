@@ -1,5 +1,7 @@
 import QtQuick
 
+// Base sidebar card container with unified surface fill, translucent outline,
+// hover transition, and optional collapse-width corner radius interpolation.
 Rectangle {
     id: root
 
@@ -9,6 +11,7 @@ Rectangle {
     property bool interactiveHover: true
     property color classicColor: style.sidebarBackground
     property bool animateClassicColor: false
+    property real collapseWidthProgress: -1
 
     readonly property bool cardHovered: cardHover.hovered
 
@@ -17,12 +20,14 @@ Rectangle {
         : classicColor
     border.width: style.translucent ? 1 : 0
     border.color: style.sidebarCardOutline
-    radius: style.cardRadius
+    radius: (collapseWidthProgress >= 0 && style.translucent)
+        ? style.lerp(style.cardExpandedRadius, style.cardRadius, collapseWidthProgress)
+        : style.cardRadius
     antialiasing: true
 
     Behavior on color {
         enabled: root.style.translucent || root.animateClassicColor
-        ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+        ColorAnimation { duration: root.style.controlDuration; easing.type: Easing.OutCubic }
     }
 
     Item {

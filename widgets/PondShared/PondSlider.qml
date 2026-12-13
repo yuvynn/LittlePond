@@ -113,7 +113,7 @@ T.Slider {
             color: root.style.surface
             font.family: root.style.bodyFontFamily
             font.weight: Font.Medium
-            font.pixelSize: 13
+            font.pixelSize: root.style.fontBody
         }
 
         Image {
@@ -140,25 +140,15 @@ T.Slider {
             NumberAnimation { duration: root.style.controlDuration; easing.type: Easing.OutCubic }
         }
 
-        Repeater {
-            model: root.style.controlShadows
-
-            delegate: RectangularShadow {
-                required property var modelData
-                anchors.fill: parent
-                offset: Qt.vector2d(modelData.x, modelData.y)
-                radius: 4
-                blur: modelData.blur
-                spread: 0
-                color: Qt.rgba(0, 0, 0, modelData.alpha)
-                antialiasing: true
-                cached: false
-            }
+        PondShadow {
+            anchors.fill: parent
+            shadows: root.style.controlShadows
+            cornerRadius: root.style.radiusXs
         }
 
         Rectangle {
             anchors.fill: parent
-            radius: 4
+            radius: root.style.radiusXs
             color: root.style.sliderBubble
 
             Text {
@@ -167,7 +157,7 @@ T.Slider {
                 color: "#000000"
                 font.family: root.style.bodyFontFamily
                 font.weight: Font.Medium
-                font.pixelSize: 13
+                font.pixelSize: root.style.fontBody
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
             }

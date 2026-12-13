@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Effects
 import QtQuick.Layouts
 import Yasb
 import Yasb.Bar
@@ -51,7 +52,7 @@ Item {
     readonly property bool batCharging: hasRealBattery ? !!batInfo.charging : false
     readonly property bool batPlugged: hasRealBattery ? (!!batInfo.charging || !!batInfo.pluggedIn) : true
     readonly property bool batLow: hasRealBattery && !batPlugged && batPercent <= settings.lowBatteryThreshold
-    readonly property color batColor: batPlugged ? style.chargeGreen : batLow ? "#EF5350" : style.sidebarForeground
+    readonly property color batColor: batPlugged ? style.chargeGreen : batLow ? style.dangerRed : style.sidebarForeground
 
     readonly property bool hour24: ("clockHour24" in bar) ? !!bar.clockHour24 : settings.hour24
 
@@ -203,7 +204,7 @@ Item {
         width: pondClock.cardWidth
         height: parent.height
         style: pondClock.style
-        radius: pondClock.style.translucent ? pondClock.style.lerp(12, pondClock.style.cardRadius, pondClock.widthProgress) : pondClock.style.cardRadius
+        collapseWidthProgress: pondClock.widthProgress
         interactiveHover: !pondClock.showBattery
 
         // Expanded layout (156px)
@@ -219,14 +220,14 @@ Item {
                 y: 4
                 width: 148
                 height: 50
-                topLeftRadius: 8
-                topRightRadius: 8
+                topLeftRadius: pondClock.style.radiusMd
+                topRightRadius: pondClock.style.radiusMd
                 bottomLeftRadius: 2
                 bottomRightRadius: 2
-                color: Qt.rgba(1, 1, 1, 0.08)
+                color: pondClock.style.subtleSurface
                 visible: pondClock.showBattery
                 opacity: timeMouse.containsMouse ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: pondClock.style.controlDuration; easing.type: Easing.OutCubic } }
             }
 
             Text {
@@ -237,7 +238,7 @@ Item {
                 height: 42
                 text: pondClock.timeDigits
                 color: pondClock.style.sidebarForeground
-                font.family: pondClock.style.bodyFontFamily
+                font.family: "Advent Pro"
                 font.weight: Font.Light
                 font.pixelSize: 36
                 minimumPixelSize: 22
@@ -265,7 +266,7 @@ Item {
                 y: 9
                 width: 40
                 height: 40
-                radius: 6
+                radius: pondClock.style.radiusSm
                 color: "transparent"
                 border.width: 1
                 border.color: pondClock.style.clockChipBorder
@@ -324,9 +325,9 @@ Item {
                 height: batteryMouse.height
                 topLeftRadius: 2
                 topRightRadius: 2
-                bottomLeftRadius: 8
-                bottomRightRadius: 8
-                color: pondClock.batLow ? Qt.alpha(pondClock.style.lowAmber, 0.08) : Qt.rgba(1, 1, 1, 0.08)
+                bottomLeftRadius: pondClock.style.radiusMd
+                bottomRightRadius: pondClock.style.radiusMd
+                color: pondClock.batLow ? Qt.alpha(pondClock.style.lowAmber, 0.08) : pondClock.style.subtleSurface
                 visible: pondClock.showBattery && batteryMouse.containsMouse
             }
 
@@ -449,12 +450,12 @@ Item {
                 }
             }
 
-            Rectangle {
+            PondDivider {
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 63
                 width: 16
-                height: 1
-                color: pondClock.style.sidebarDivider
+                style: pondClock.style
+                dividerColor: pondClock.style.sidebarDivider
             }
 
             Column {
@@ -501,13 +502,13 @@ Item {
                 }
             }
 
-            Rectangle {
+            PondDivider {
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 110
                 width: 16
-                height: 1
                 visible: pondClock.showBattery
-                color: pondClock.style.sidebarDivider
+                style: pondClock.style
+                dividerColor: pondClock.style.sidebarDivider
             }
 
             // Compact battery icon button (4px left/right/bottom inset, radius 12 matching PondMinimap)
@@ -516,36 +517,108 @@ Item {
                 y: 113
                 width: 40
                 height: 38
-                radius: 12
+                radius: pondClock.style.rowRadius
                 visible: pondClock.showBattery
                 color: pondClock.batLow ? Qt.alpha(pondClock.style.lowAmber, 0.12)
-                    : compactBatMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+                    : compactBatMouse.containsMouse ? pondClock.style.subtleSurface : "transparent"
 
+                Behavior on color { ColorAnimation { duration: pondClock.style.controlDuration; easing.type: Easing.OutCubic } }
+
+                // Vertical capsule battery matching PondOS Power Profile silhouette
                 Item {
                     anchors.centerIn: parent
-                    width: 16
-                    height: 16
+                    width: 14
+                    height: 25
 
-                    Image {
-                        anchors.fill: parent
-                        source: Qt.resolvedUrl("../PondShared/assets/battery/outline.svg")
-                        sourceSize: Qt.size(32, 32)
-                    }
+                    readonly property color fillColor: pondClock.batCharging
+                        ? pondClock.style.chargeGreen
+                        : (pondClock.batPercent <= 20 ? "#EF5350" : pondClock.style.sidebarForeground)
+
+                    // Top terminal cap
                     Rectangle {
-                        x: 6
-                        width: 4
-                        height: Math.round(9 * pondClock.batPercent / 100)
-                        y: 13 - height
-                        color: pondClock.batColor
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 0
+                        width: 6
+                        height: 2
+                        topLeftRadius: 1
+                        topRightRadius: 1
+                        color: pondClock.batPercent >= 98
+                            ? parent.fillColor
+                            : Qt.alpha(pondClock.style.sidebarForeground, 0.25)
+                        antialiasing: true
                     }
-                    Image {
-                        x: 13
-                        y: 1
-                        width: 5
-                        height: 10
-                        visible: pondClock.batCharging
-                        source: Qt.resolvedUrl("../PondShared/assets/battery/bolt.svg")
-                        sourceSize: Qt.size(10, 20)
+
+                    // Capsule body (track + clipped fill + charging bolt)
+                    Item {
+                        id: batCapsule
+                        y: 3
+                        width: 14
+                        height: 22
+
+                        Rectangle {
+                            id: batCapMask
+                            anchors.fill: parent
+                            radius: 4
+                            visible: false
+                            layer.enabled: true
+                        }
+
+                        Item {
+                            anchors.fill: parent
+                            layer.enabled: true
+                            layer.effect: MultiEffect {
+                                maskEnabled: true
+                                maskSource: batCapMask
+                                maskThresholdMin: 0.5
+                                maskSpreadAtMin: 1
+                            }
+
+                            // Track
+                            Rectangle {
+                                anchors.fill: parent
+                                color: Qt.alpha(pondClock.style.sidebarForeground, 0.2)
+                            }
+
+                            // Bottom-to-top fill progress bar
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: pondClock.batPercent > 0
+                                    ? Math.max(2, Math.round(parent.height * pondClock.batPercent / 100))
+                                    : 0
+                                color: batCapsule.parent.fillColor
+
+                                Behavior on height {
+                                    NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
+                                }
+                                Behavior on color {
+                                    ColorAnimation { duration: 180; easing.type: Easing.OutCubic }
+                                }
+                            }
+                        }
+
+                        // Charging lightning bolt centered inside capsule
+                        Image {
+                            id: compactBolt
+                            anchors.centerIn: parent
+                            width: 7
+                            height: 12
+                            visible: false
+                            source: Qt.resolvedUrl("../PondShared/assets/battery/bolt.svg")
+                            sourceSize: Qt.size(14, 24)
+                            fillMode: Image.PreserveAspectFit
+                        }
+
+                        MultiEffect {
+                            anchors.fill: compactBolt
+                            source: compactBolt
+                            visible: pondClock.batCharging
+                            colorization: 1.0
+                            colorizationColor: pondClock.batPercent >= 45
+                                ? "#1A1A1A"
+                                : pondClock.style.chargeGreen
+                        }
                     }
                 }
 
@@ -630,7 +703,7 @@ Item {
             style: pondClock.style
             useCalendarGradient: true
             opacity: calendarPopup.reveal
-            scale: 0.90 + calendarPopup.reveal * 0.10
+            scale: pondClock.style.popupClosedScale + calendarPopup.reveal * (1 - pondClock.style.popupClosedScale)
             transformOrigin: Item.TopLeft
 
             Text {
@@ -640,34 +713,21 @@ Item {
                 color: pondClock.style.text
                 font.family: pondClock.style.bodyFontFamily
                 font.weight: Font.Medium
-                font.pixelSize: 13
+                font.pixelSize: pondClock.style.fontBody
             }
 
             // Return to today
-            Item {
+            PondIconButton {
                 x: parent.width - 84
                 y: 13
-                width: 24
-                height: 24
+                style: pondClock.style
+                variant: "compact"
+                iconSize: 14
+                tinted: false
+                restIconOpacity: 1.0
                 visible: !calendarPopup.isCurrentMonth
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 4
-                    color: Qt.rgba(1, 1, 1, retHover.hovered ? 0.15 : 0)
-                }
-
-                Image {
-                    anchors.centerIn: parent
-                    width: 14
-                    height: 14
-                    source: Qt.resolvedUrl("../PondShared/assets/navigation/return.svg")
-                    sourceSize: Qt.size(28, 28)
-                    opacity: 1
-                }
-
-                HoverHandler { id: retHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: calendarPopup.goToday() }
+                iconSource: Qt.resolvedUrl("../PondShared/assets/navigation/return.svg")
+                onClicked: calendarPopup.goToday()
             }
 
             // Previous / Next month chevrons
@@ -676,31 +736,18 @@ Item {
                     { offset: -1, xOff: 60, icon: "chevron-up.svg" },
                     { offset: 1, xOff: 36, icon: "chevron-down.svg" }
                 ]
-                delegate: Item {
+                delegate: PondIconButton {
                     id: navBtn
                     required property var modelData
                     x: calSurface.width - modelData.xOff
                     y: 13
-                    width: 24
-                    height: 24
-
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: 4
-                        color: Qt.rgba(1, 1, 1, navHover.hovered ? 0.15 : 0)
-                    }
-
-                    Image {
-                        anchors.centerIn: parent
-                        width: 24
-                        height: 24
-                        source: Qt.resolvedUrl(`../PondShared/assets/navigation/${navBtn.modelData.icon}`)
-                        sourceSize: Qt.size(48, 48)
-                        opacity: 1
-                    }
-
-                    HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: calendarPopup.showMonth(navBtn.modelData.offset) }
+                    style: pondClock.style
+                    variant: "compact"
+                    iconSize: 24
+                    tinted: false
+                    restIconOpacity: 1.0
+                    iconSource: Qt.resolvedUrl(`../PondShared/assets/navigation/${navBtn.modelData.icon}`)
+                    onClicked: calendarPopup.showMonth(navBtn.modelData.offset)
                 }
             }
 
@@ -752,10 +799,10 @@ Item {
 
                     Rectangle {
                         anchors.fill: parent
-                        radius: 8
-                        color: Qt.rgba(1, 1, 1, 0.15)
+                        radius: pondClock.style.radiusMd
+                        color: pondClock.style.subtleHoverStrong
                         opacity: !dayCell.isCurrDay && dayArea.containsMouse ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: pondClock.style.controlDuration; easing.type: Easing.OutCubic } }
                     }
 
                     MouseArea {
@@ -800,9 +847,9 @@ Item {
         }
 
         readonly property var profiles: [
-            { id: "efficiency", name: "Eco", icon: "eco", accent: "#CBE25B" },
-            { id: "balanced", name: "Balanced", icon: "balanced", accent: "#D1C9FF" },
-            { id: "performance", name: "Performance", icon: "performance", accent: "#FFE51D" }
+            { id: "efficiency", name: "Eco", icon: "eco", accent: pondClock.style.chargeGreen },
+            { id: "balanced", name: "Balanced", icon: "balanced", accent: pondClock.style.balancedAccent },
+            { id: "performance", name: "Performance", icon: "performance", accent: pondClock.style.lowAmber }
         ]
 
         readonly property string selectedProfileName: {
@@ -892,25 +939,25 @@ Item {
             anchors.fill: parent
             style: pondClock.style
             opacity: batteryPopup.reveal
-            scale: 0.90 + batteryPopup.reveal * 0.10
+            scale: pondClock.style.popupClosedScale + batteryPopup.reveal * (1 - pondClock.style.popupClosedScale)
             transformOrigin: Item.TopLeft
 
             Text {
-                x: 20
-                y: 18
+                x: pondClock.style.panelPadding
+                y: pondClock.style.panelPadding
                 text: "Battery"
                 color: pondClock.style.sidebarForeground
                 opacity: 0.7
                 font.family: pondClock.style.bodyFontFamily
                 font.weight: Font.Medium
-                font.pixelSize: 13
+                font.pixelSize: pondClock.style.fontBody
             }
 
             // Charging status badge at top-right
             Row {
                 anchors.right: parent.right
-                anchors.rightMargin: 20
-                y: 18
+                anchors.rightMargin: pondClock.style.panelPadding
+                y: pondClock.style.panelPadding
                 spacing: 5
                 visible: pondClock.batPlugged || !pondClock.hasRealBattery
 
@@ -925,10 +972,10 @@ Item {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: !pondClock.hasRealBattery ? "AC Power" : (pondClock.batCharging ? "Charging" : "Charged")
-                    color: "#CBE25B"
+                    color: pondClock.style.chargeGreen
                     font.family: pondClock.style.bodyFontFamily
                     font.weight: Font.Medium
-                    font.pixelSize: 13
+                    font.pixelSize: pondClock.style.fontBody
                 }
             }
 
@@ -967,11 +1014,11 @@ Item {
 
                     Text {
                         text: `${Math.round(Math.abs(Number(pondClock.batInfo.rate ?? 0)))}W`
-                        color: pondClock.batCharging ? "#CBE25B" : pondClock.style.sidebarForeground
+                        color: pondClock.batCharging ? pondClock.style.chargeGreen : pondClock.style.sidebarForeground
                         opacity: pondClock.batCharging ? 1 : 0.4
                         font.family: pondClock.style.bodyFontFamily
                         font.weight: Font.Medium
-                        font.pixelSize: 13
+                        font.pixelSize: pondClock.style.fontBody
                     }
                 }
 
@@ -982,57 +1029,61 @@ Item {
                     opacity: 0.7
                     font.family: pondClock.style.bodyFontFamily
                     font.weight: Font.Medium
-                    font.pixelSize: 13
+                    font.pixelSize: pondClock.style.fontBody
                 }
             }
 
             // Chunky pill progress bar
             Rectangle {
-                x: 20
+                x: pondClock.style.panelPadding
                 y: 96
                 width: 240
                 height: 20
-                radius: 6
-                color: Qt.rgba(1, 1, 1, 0.10)
+                radius: pondClock.style.radiusSm
+                color: pondClock.style.outline
                 clip: true
 
                 Gradient {
                     id: batChargeGradient
                     orientation: Gradient.Horizontal
                     GradientStop { position: 0.0; color: Qt.rgba(111 / 255, 124 / 255, 50 / 255, 0.0) }
-                    GradientStop { position: 0.48; color: "#CBE25B" }
-                    GradientStop { position: 1.0; color: "#CBE25B" }
+                    GradientStop { position: 0.48; color: pondClock.style.chargeGreen }
+                    GradientStop { position: 1.0; color: pondClock.style.chargeGreen }
                 }
 
                 Rectangle {
                     width: parent.width * pondClock.batPercent / 100
                     height: parent.height
-                    radius: 6
-                    color: pondClock.batLow ? "#EF5350" : pondClock.style.sidebarForeground
+                    radius: pondClock.style.radiusSm
+                    color: pondClock.batLow ? pondClock.style.dangerRed : pondClock.style.sidebarForeground
                     gradient: (pondClock.batPlugged || !pondClock.hasRealBattery) ? batChargeGradient : null
+
+                    Behavior on width {
+                        NumberAnimation { duration: pondClock.style.progressDuration; easing.type: Easing.OutCubic }
+                    }
                 }
             }
 
             Text {
-                x: 20
+                x: pondClock.style.panelPadding
                 y: 133
                 text: "Power profile"
                 color: pondClock.style.sidebarForeground
                 opacity: 0.7
                 font.family: pondClock.style.bodyFontFamily
                 font.weight: Font.Medium
-                font.pixelSize: 13
+                font.pixelSize: pondClock.style.fontBody
             }
 
             Text {
                 anchors.right: parent.right
-                anchors.rightMargin: 20
+                anchors.rightMargin: pondClock.style.panelPadding
                 y: 133
                 text: batteryPopup.hoveredProfile || batteryPopup.selectedProfileName
                 color: pondClock.style.text
                 font.family: pondClock.style.bodyFontFamily
                 font.weight: Font.Medium
-                font.pixelSize: 13
+                font.pixelSize: pondClock.style.fontBody
             }
 
             Repeater {
@@ -1047,18 +1098,18 @@ Item {
                     readonly property bool selected: batteryPopup.activeModeId === modelData.id
                     readonly property bool hovered: profHover.hovered
 
-                    x: 20 + index * 82
+                    x: pondClock.style.panelPadding + index * 82
                     y: 157
                     width: 76
-                    height: 40
+                    height: pondClock.style.buttonSecondaryHeight
 
                     Rectangle {
                         anchors.fill: parent
-                        radius: 8
+                        radius: pondClock.style.radiusMd
                         color: profBtn.selected ? Qt.alpha(profBtn.modelData.accent, 0.1)
-                            : profBtn.hovered ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.08)
+                            : profBtn.hovered ? pondClock.style.subtleHover : pondClock.style.subtleSurface
 
-                        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                        Behavior on color { ColorAnimation { duration: pondClock.style.controlDuration; easing.type: Easing.OutCubic } }
                     }
 
                     Image {
