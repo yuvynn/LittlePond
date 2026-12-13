@@ -44,21 +44,21 @@ Item {
     readonly property real heightProgress: style.collapseHeight(collapseProgress)
 
     readonly property var conditionIcons: ({
-        sunnyDay: "file:///C:/Program Files/YASB/core/qml/Yasb/Widgets/Weather/icons/sunny-day.svg",
-        clearNight: "file:///C:/Program Files/YASB/core/qml/Yasb/Widgets/Weather/icons/clear-night.svg",
-        cloudyDay: "file:///C:/Program Files/YASB/core/qml/Yasb/Widgets/Weather/icons/cloudy-day.svg",
-        cloudyNight: "file:///C:/Program Files/YASB/core/qml/Yasb/Widgets/Weather/icons/cloudy-night.svg",
-        foggyDay: "file:///C:/Program Files/YASB/core/qml/Yasb/Widgets/Weather/icons/foggy.svg",
-        foggyNight: "file:///C:/Program Files/YASB/core/qml/Yasb/Widgets/Weather/icons/foggy.svg",
-        drizzleDay: "file:///C:/Program Files/YASB/core/qml/Yasb/Widgets/Weather/icons/drizzle.svg",
-        drizzleNight: "file:///C:/Program Files/YASB/core/qml/Yasb/Widgets/Weather/icons/drizzle.svg",
-        rainyDay: "file:///C:/Program Files/YASB/core/qml/Yasb/Widgets/Weather/icons/rainy-day.svg",
-        rainyNight: "file:///C:/Program Files/YASB/core/qml/Yasb/Widgets/Weather/icons/rainy-night.svg",
-        snowyDay: "file:///C:/Program Files/YASB/core/qml/Yasb/Widgets/Weather/icons/snowy.svg",
-        snowyNight: "file:///C:/Program Files/YASB/core/qml/Yasb/Widgets/Weather/icons/snowy.svg",
-        thunderstormDay: "file:///C:/Program Files/YASB/core/qml/Yasb/Widgets/Weather/icons/thunderstorm.svg",
-        thunderstormNight: "file:///C:/Program Files/YASB/core/qml/Yasb/Widgets/Weather/icons/thunderstorm.svg",
-        default: "file:///C:/Program Files/YASB/core/qml/Yasb/Widgets/Weather/icons/cloudy-day.svg"
+        sunnyDay: Qt.resolvedUrl("../PondShared/assets/weather/sunny-day.svg"),
+        clearNight: Qt.resolvedUrl("../PondShared/assets/weather/clear-night.svg"),
+        cloudyDay: Qt.resolvedUrl("../PondShared/assets/weather/cloudy-day.svg"),
+        cloudyNight: Qt.resolvedUrl("../PondShared/assets/weather/cloudy-night.svg"),
+        foggyDay: Qt.resolvedUrl("../PondShared/assets/weather/foggy.svg"),
+        foggyNight: Qt.resolvedUrl("../PondShared/assets/weather/foggy.svg"),
+        drizzleDay: Qt.resolvedUrl("../PondShared/assets/weather/drizzle.svg"),
+        drizzleNight: Qt.resolvedUrl("../PondShared/assets/weather/drizzle.svg"),
+        rainyDay: Qt.resolvedUrl("../PondShared/assets/weather/rainy-day.svg"),
+        rainyNight: Qt.resolvedUrl("../PondShared/assets/weather/rainy-night.svg"),
+        snowyDay: Qt.resolvedUrl("../PondShared/assets/weather/snowy.svg"),
+        snowyNight: Qt.resolvedUrl("../PondShared/assets/weather/snowy.svg"),
+        thunderstormDay: Qt.resolvedUrl("../PondShared/assets/weather/thunderstorm.svg"),
+        thunderstormNight: Qt.resolvedUrl("../PondShared/assets/weather/thunderstorm.svg"),
+        default: Qt.resolvedUrl("../PondShared/assets/weather/cloudy-day.svg")
     })
 
     function iconFor(condition: string): string {

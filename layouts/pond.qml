@@ -19,7 +19,12 @@ Bar {
         const key = raw ? raw.trim().toLowerCase() : ""
         if (["north", "hazel", "wisteria", "daylight", "unthemed"].includes(key))
             return key
-        return (theme && "pondName" in theme && theme.pondName) ? theme.pondName : "north"
+        const cfg = FileStore.read(FileStore.resolve("config.yaml"))
+        const m = cfg ? cfg.match(/^\s*theme:\s*(\S+)/m) : null
+        const cfgTheme = m ? m[1].trim().toLowerCase() : ""
+        if (["north", "hazel", "wisteria", "daylight", "unthemed"].includes(cfgTheme))
+            return cfgTheme
+        return "north"
     }
 
     signal hotkeyToggleRequested(string actionId)

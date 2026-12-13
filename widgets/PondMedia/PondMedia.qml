@@ -51,7 +51,7 @@ Item {
         ? (player.title || player.appName || "Playing")
         : "Nothing playing"
     readonly property string displaySubtitle: player.available
-        ? [player.album, player.artist].filter(s => s && s.length > 0).join(" \u00b7 ")
+        ? (player.artist || "")
         : ""
 
     implicitWidth: cardWidth
@@ -73,7 +73,6 @@ Item {
     WheelHandler {
         enabled: pondMedia.hasPlayer && mediaHover.hovered
             && (!("sessionCount" in player) || player.sessionCount > 1)
-            && (!("sessions" in player) || !player.sessions || player.sessions.length > 1)
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onWheel: event => {
             const delta = event.angleDelta.y || event.angleDelta.x
