@@ -104,6 +104,7 @@ Item {
 
     // --- LeopardWM Live State Integration ---
     property bool leopardConnected: false
+    property bool leopardAvailable: true
     property var leopardMonitorId: 0
     property string leopardMonitorDevice: ""
     property int leopardActiveWorkspace: 1
@@ -315,11 +316,12 @@ Item {
             "workspace,focused_window,layout,workspace_state"
         ]
         format: "jsonLines"
-        active: minimap.visible && minimap.settings.useLeopardWM
+        active: minimap.visible && minimap.settings.useLeopardWM && minimap.leopardAvailable
         interval: 3000
         onReceived: value => minimap.handleLeopardEvent(value)
         onFailed: {
             minimap.leopardConnected = false
+            minimap.leopardAvailable = false
         }
         onFinished: {
             minimap.leopardConnected = false
