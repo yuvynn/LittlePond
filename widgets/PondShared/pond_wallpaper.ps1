@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("gradient", "set", "current", "browse-file", "browse-folder", "scan-folder")]
+    [ValidateSet("gradient", "set", "current", "browse-file", "browse-folder", "scan-folder", "thumbs")]
     [string]$Action,
     [string]$Path = "",
     [switch]$Force
@@ -215,5 +215,86 @@ switch ($Action) {
     "scan-folder" {
         $files = Scan-ImageFolder $Path
         Write-Output (@{ folder = $Path; files = $files } | ConvertTo-Json -Compress)
+    }
+    "thumbs" {
+        Add-Type -AssemblyName System.Drawing
+        $thumbDir = Join-Path $localYasb "pond-wp-thumbs"
+        if (-not (Test-Path -LiteralPath $thumbDir)) {
+            New-Item -ItemType Directory -Path $thumbDir -Force | Out-Null
+        }
+
+        $paths = @()
+        if ($Path -and (Test-Path -LiteralPath $Path -PathType Leaf)) {
+            try {
+                $cfg = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($cfg.items) {
+                    foreach ($it in $cfg.items) {
+                        if ($it.path) { $paths += [string]$it.path }
+                    }
+                }
+            } catch {}
+        }
+
+        $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+        $incDir = Join-Path $scriptDir "assets\wallpapers"
+        if (Test-Path -LiteralPath $incDir -PathType Container) {
+            $paths += (Scan-ImageFolder $incDir)
+        }
+
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $jpegCodec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq "image/jpeg" } | Select-Object -First 1
+        $encParams = New-Object System.Drawing.Imaging.EncoderParameters 1
+        $encParams.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]82)
+
+        $tw = 368
+        $th = 207
+        $thumbs = @{}
+
+        foreach ($p in ($paths | Select-Object -Unique)) {
+            if (-not $p -or -not (Test-Path -LiteralPath $p -PathType Leaf)) { continue }
+            try {
+                $fi = Get-Item -LiteralPath $p
+                $keyBytes = [Text.Encoding]::UTF8.GetBytes(($p.ToLowerInvariant() + "|" + $fi.LastWriteTimeUtc.Ticks))
+                $hashBytes = $sha.ComputeHash($keyBytes)
+                $hash = ([BitConverter]::ToString($hashBytes) -replace "-", "").Substring(0, 16).ToLowerInvariant()
+                $thumbPath = Join-Path $thumbDir ($hash + ".jpg")
+
+                if (-not (Test-Path -LiteralPath $thumbPath -PathType Leaf)) {
+                    $src = [System.Drawing.Image]::FromFile($p)
+                    try {
+                        $srcW = [double]$src.Width
+                        $srcH = [double]$src.Height
+                        $targetRatio = [double]$tw / [double]$th
+                        $srcRatio = $srcW / [Math]::Max(1.0, $srcH)
+                        if ($srcRatio -gt $targetRatio) {
+                            $cropH = $srcH
+                            $cropW = $srcH * $targetRatio
+                            $cropX = ($srcW - $cropW) / 2.0
+                            $cropY = 0.0
+                        } else {
+                            $cropW = $srcW
+                            $cropH = $srcW / $targetRatio
+                            $cropX = 0.0
+                            $cropY = ($srcH - $cropH) / 2.0
+                        }
+                        $dst = New-Object System.Drawing.Bitmap $tw, $th
+                        $g = [System.Drawing.Graphics]::FromImage($dst)
+                        $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                        $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+                        $dstRect = New-Object System.Drawing.Rectangle 0, 0, $tw, $th
+                        $g.DrawImage($src, $dstRect, [float]$cropX, [float]$cropY, [float]$cropW, [float]$cropH, [System.Drawing.GraphicsUnit]::Pixel)
+                        $dst.Save($thumbPath, $jpegCodec, $encParams)
+                        $g.Dispose()
+                        $dst.Dispose()
+                    } finally {
+                        $src.Dispose()
+                    }
+                }
+                $thumbs[$p.ToLowerInvariant()] = $thumbPath
+            } catch {}
+        }
+
+        $sha.Dispose()
+        Write-Output (@{ thumbs = $thumbs } | ConvertTo-Json -Compress)
     }
 }

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Effects
 import QtQuick.Layouts
 import Yasb
 import Yasb.Bar
@@ -55,6 +56,49 @@ Item {
     readonly property int rowPitch: controlSize + rowGap
     readonly property int contentPadding: 10
 
+    readonly property bool isMultiMonitor: (leopardConnected && leopardMonitors.length > 1)
+        || Qt.application.screens.length > 1
+
+    property var collapsedDisplays: ({})
+    property int screenAppsRevision: 0
+    property var registeredRows: []
+    property var draggingWinData: null
+    property string dragSourceDevice: ""
+    property int dragSourceWs: 0
+    property real dragCardX: 0
+    property real dragCardY: 0
+    property var hoverDropTarget: null
+
+    function toggleDisplayExpanded(device: string) {
+        const next = Object.assign({}, collapsedDisplays)
+        next[device] = !next[device]
+        collapsedDisplays = next
+    }
+
+    function registerRow(item: var, device: string, wsNum: int, isPlaceholder: bool) {
+        registeredRows.push({ item: item, device: device, wsNumber: wsNum, isPlaceholder: isPlaceholder })
+    }
+
+    function unregisterRow(item: var) {
+        registeredRows = registeredRows.filter(r => r.item !== item)
+    }
+
+    function updateDropTarget(cardX: real, cardY: real) {
+        let found = null
+        for (let i = 0; i < registeredRows.length; i++) {
+            const r = registeredRows[i]
+            if (!r.item || !r.item.visible)
+                continue
+            const pt = r.item.mapFromItem(card, cardX, cardY)
+            if (pt.x >= 0 && pt.x <= r.item.width
+                && pt.y >= -minimap.rowGap / 2 && pt.y <= r.item.height + minimap.rowGap / 2) {
+                found = { device: r.device, wsNumber: r.wsNumber, isPlaceholder: r.isPlaceholder }
+                break
+            }
+        }
+        hoverDropTarget = found
+    }
+
     // Separate live apps on the current virtual desktop vs all desktops
     TaskbarApps {
         id: currentApps
@@ -64,6 +108,21 @@ Item {
         ignoreClasses: minimap.settings.ignoreClasses
         ignoreProcesses: minimap.settings.ignoreProcesses
         ignoreTitles: minimap.settings.ignoreTitles
+    }
+
+    Instantiator {
+        id: screenAppsInstantiator
+        model: minimap.isMultiMonitor && !minimap.leopardConnected ? Qt.application.screens : []
+        delegate: TaskbarApps {
+            required property var modelData
+            screenName: modelData.name
+            onlyVisible: true
+            strictFiltering: minimap.settings.strictFiltering
+            ignoreClasses: minimap.settings.ignoreClasses
+            ignoreProcesses: minimap.settings.ignoreProcesses
+            ignoreTitles: minimap.settings.ignoreTitles
+            onAppsChanged: minimap.screenAppsRevision++
+        }
     }
 
     TaskbarApps {
@@ -107,6 +166,8 @@ Item {
     property bool leopardAvailable: true
     property var leopardMonitorId: 0
     property string leopardMonitorDevice: ""
+    property var leopardMonitors: []
+    property var leopardMonitorData: ({})
     property int leopardActiveWorkspace: 1
     property var leopardFocusedHwnd: 0
     property var leopardWorkspaceNames: ({})
@@ -242,6 +303,22 @@ Item {
             if (!mon)
                 return
             leopardConnected = true
+            leopardMonitors = snap.monitors.slice()
+            const nextMonData = {}
+            for (const m of snap.monitors) {
+                const mRaw = snap.windows[m.device] || ({})
+                const mHwnds = {}
+                for (let i = 0; i < 9; i++)
+                    mHwnds[i] = _mergeWorkspaceOrder(i, mRaw[i] || [])
+                nextMonData[m.device] = {
+                    id: m.id,
+                    device: m.device,
+                    active: m.active + 1,
+                    names: snap.names[m.device] || ({}),
+                    hwnds: mHwnds
+                }
+            }
+            leopardMonitorData = nextMonData
             leopardMonitorId = mon.id
             leopardMonitorDevice = mon.device
             leopardActiveWorkspace = mon.active + 1
@@ -258,10 +335,17 @@ Item {
         }
 
         if (ev.type === "workspace_changed") {
+            const nextMonData = Object.assign({}, leopardMonitorData)
+            for (const dev in nextMonData) {
+                if (nextMonData[dev].id === ev.monitor) {
+                    nextMonData[dev] = Object.assign({}, nextMonData[dev], { active: ev.new_index + 1 })
+                }
+            }
+            leopardMonitorData = nextMonData
             if (leopardMonitorId === 0 || ev.monitor === leopardMonitorId) {
                 leopardActiveWorkspace = ev.new_index + 1
-                leopardRevision++
             }
+            leopardRevision++
             return
         }
 
@@ -331,6 +415,98 @@ Item {
     Process {
         id: leopardCmd
         format: "text"
+    }
+
+    Process {
+        id: winMoveProc
+        format: "text"
+    }
+
+    property int pendingMoveHwnd: 0
+    property int pendingMoveWs: 0
+    property bool pendingMoveCreate: false
+
+    Timer {
+        id: moveDelayTimer
+        interval: 80
+        repeat: false
+        onTriggered: {
+            if (minimap.pendingMoveWs > 0) {
+                const ws = minimap.pendingMoveWs
+                const needCreate = minimap.pendingMoveCreate
+                minimap.pendingMoveWs = 0
+                minimap.pendingMoveCreate = false
+                if (needCreate)
+                    vdesktops.create()
+                vdesktops.moveWindowTo(ws)
+            }
+        }
+    }
+
+    function moveWindowToTarget(winData: var, srcDevice: string, dstDevice: string, dstWsNum: int, dstIsPlaceholder: bool) {
+        if (!winData || !winData.running || !winData.hwnd)
+            return
+        const srcWs = winData.workspaceNumber || (leopardConnected ? leopardActiveWorkspace : vdesktops.current)
+        if (srcDevice === dstDevice && srcWs === dstWsNum)
+            return
+
+        if (leopardConnected) {
+            allApps.activate(winData.hwnd)
+            leopardCmd.kill()
+            if (dstDevice !== srcDevice) {
+                leopardCmd.command = [minimap.settings.leopardCliPath, "move-to-monitor"]
+                leopardCmd.run()
+            } else {
+                leopardCmd.command = [minimap.settings.leopardCliPath, "move-to-workspace", String(dstWsNum)]
+                leopardCmd.run()
+            }
+            return
+        }
+
+        allApps.activate(winData.hwnd)
+        if (dstDevice !== "" && dstDevice !== srcDevice) {
+            const screens = Qt.application.screens
+            let targetScr = null
+            for (let i = 0; i < screens.length; i++) {
+                if (screens[i].name === dstDevice) {
+                    targetScr = screens[i]
+                    break
+                }
+            }
+            if (targetScr) {
+                const tx = Math.round(targetScr.virtualX + 80)
+                const ty = Math.round(targetScr.virtualY + 80)
+                const hwnd = winData.hwnd
+                winMoveProc.kill()
+                winMoveProc.command = [
+                    "powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
+                    `Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);' -Name Win32Move -Namespace Pond; [Pond.Win32Move]::SetWindowPos([IntPtr]${hwnd}, [IntPtr]0, ${tx}, ${ty}, 0, 0, 0x0001 -bor 0x0004 -bor 0x0040) | Out-Null`
+                ]
+                winMoveProc.run()
+            }
+        }
+        if (dstWsNum > 0 && dstWsNum !== vdesktops.current) {
+            pendingMoveHwnd = winData.hwnd
+            pendingMoveWs = dstWsNum
+            pendingMoveCreate = dstIsPlaceholder
+            moveDelayTimer.restart()
+        }
+    }
+
+    function switchWorkspaceOnDevice(targetNum: int, device: string) {
+        if (leopardConnected) {
+            const args = [minimap.settings.leopardCliPath, "workspace", String(targetNum)]
+            const dev = device || leopardMonitorDevice
+            if (dev !== "") {
+                args.push("--monitor")
+                args.push(dev)
+            }
+            leopardCmd.kill()
+            leopardCmd.command = args
+            leopardCmd.run()
+            return
+        }
+        vdesktops.switchTo(targetNum)
     }
 
     Timer {
@@ -567,9 +743,134 @@ Item {
         rowOrder = realRows
     }
 
-    readonly property real expandedNaturalHeight: contentPadding * 2
-        + spatialRows.length * controlSize
-        + Math.max(0, spatialRows.length - 1) * rowGap
+    readonly property var displaySections: {
+        if (!isMultiMonitor)
+            return []
+
+        if (leopardConnected) {
+            const _rev = leopardRevision
+            const winMap = windowByHwnd
+            const sections = []
+            for (let mIdx = 0; mIdx < leopardMonitors.length; mIdx++) {
+                const mon = leopardMonitors[mIdx]
+                const data = leopardMonitorData[mon.device]
+                const activeWs = data ? data.active : (mon.active + 1)
+                const hwndsByWs = data ? data.hwnds : ({})
+                const namesByWs = data ? data.names : ({})
+                const wsItems = []
+                let highestUsed = 1
+
+                for (let i = 0; i < 9; i++) {
+                    const wsNum = i + 1
+                    const isCurr = wsNum === activeWs
+                    const rawHwnds = hwndsByWs[i] || []
+                    const items = []
+                    for (const h of rawHwnds) {
+                        const entry = winMap[h]
+                        if (entry)
+                            items.push(Object.assign({}, entry, { workspaceNumber: wsNum }))
+                    }
+                    if (isCurr || items.length > 0)
+                        highestUsed = wsNum
+                    wsItems.push({
+                        number: wsNum,
+                        name: namesByWs[i] || `Workspace ${wsNum}`,
+                        active: isCurr,
+                        populated: items.length > 0,
+                        items: items,
+                        isPlaceholderRow: false
+                    })
+                }
+                const visibleCount = Math.min(9, Math.max(Math.max(3, minimap.settings.minimumRows), highestUsed))
+                sections.push({
+                    index: mIdx,
+                    title: `Display ${mIdx + 1}`,
+                    device: mon.device,
+                    expanded: !collapsedDisplays[mon.device],
+                    rows: wsItems.slice(0, visibleCount)
+                })
+            }
+            return sections
+        }
+
+        const _srev = screenAppsRevision
+        const screens = Qt.application.screens
+        const dlist = vdesktops.desktops
+        const sections = []
+        for (let mIdx = 0; mIdx < screens.length; mIdx++) {
+            const scr = screens[mIdx]
+            let scrApps = null
+            for (let j = 0; j < screenAppsInstantiator.count; j++) {
+                const inst = screenAppsInstantiator.objectAt(j)
+                if (inst && inst.screenName === scr.name) {
+                    scrApps = inst
+                    break
+                }
+            }
+            const activeItems = scrApps ? buildButtons(scrApps) : []
+            const rows = []
+            if (dlist && dlist.length > 0) {
+                for (let i = 0; i < dlist.length; i++) {
+                    const d = dlist[i]
+                    const isCurr = d.number === vdesktops.current
+                    rows.push({
+                        number: d.number,
+                        name: d.name || `Desktop ${d.number}`,
+                        active: isCurr,
+                        populated: isCurr ? (activeItems.length > 0) : d.populated,
+                        items: isCurr ? activeItems : [],
+                        isPlaceholderRow: false
+                    })
+                }
+            } else {
+                rows.push({
+                    number: 1,
+                    name: "Desktop 1",
+                    active: true,
+                    populated: activeItems.length > 0,
+                    items: activeItems,
+                    isPlaceholderRow: false
+                })
+            }
+            while (rows.length < 3) {
+                rows.push({
+                    number: rows.length + 1,
+                    name: `Desktop ${rows.length + 1}`,
+                    active: false,
+                    populated: false,
+                    items: [],
+                    isPlaceholderRow: true
+                })
+            }
+            sections.push({
+                index: mIdx,
+                title: `Display ${mIdx + 1}`,
+                device: scr.name,
+                expanded: !collapsedDisplays[scr.name],
+                rows: rows
+            })
+        }
+        return sections
+    }
+
+    readonly property real expandedNaturalHeight: {
+        if (!isMultiMonitor) {
+            return contentPadding * 2
+                + spatialRows.length * controlSize
+                + Math.max(0, spatialRows.length - 1) * rowGap
+        }
+        let h = contentPadding * 2
+        const secs = displaySections
+        for (let i = 0; i < secs.length; i++) {
+            if (i > 0)
+                h += 13 + rowGap
+            h += 28
+            if (secs[i].expanded && secs[i].rows.length > 0) {
+                h += 6 + secs[i].rows.length * controlSize + Math.max(0, secs[i].rows.length - 1) * rowGap
+            }
+        }
+        return h
+    }
 
     readonly property real collapsedNaturalHeight: {
         const count = spatialRows.length
@@ -657,6 +958,429 @@ Item {
         collapseWidthProgress: minimap.widthProgress
         contentClipped: false
 
+        component WorkspaceRowDelegate: Item {
+            id: rowItem
+
+            required property var modelData
+            required property int index
+            property string rowDevice: ""
+            property bool allowRowReorder: true
+
+            readonly property int windowStart: Math.min(maxScrollStart, minimap.getRowStart(modelData.number))
+            readonly property var rowItems: modelData.items
+            readonly property int slotCount: Math.max(3, rowItems.length + 1)
+            readonly property bool isDropHovered: minimap.draggingWinData !== null
+                && minimap.hoverDropTarget !== null
+                && minimap.hoverDropTarget.device === rowDevice
+                && minimap.hoverDropTarget.wsNumber === modelData.number
+            z: minimap.draggingRowNum === modelData.number ? 10 : 0
+            transform: Translate {
+                y: minimap.draggingRowNum === rowItem.modelData.number ? minimap.dragOffsetY : 0
+            }
+            readonly property bool isRowActive: modelData.active
+            readonly property int maxScrollStart: Math.max(0, (rowHover.hovered ? slotCount : rowItems.length) - 3)
+
+            width: expandedColumn.width
+            height: minimap.controlSize
+
+            Component.onCompleted: minimap.registerRow(rowItem, rowDevice, modelData.number, !!modelData.isPlaceholderRow)
+            Component.onDestruction: minimap.unregisterRow(rowItem)
+
+            HoverHandler {
+                id: rowHover
+            }
+
+            // Active row highlight pill
+            Rectangle {
+                x: 5
+                y: -minimap.rowGap / 2
+                width: Math.max(0, parent.width - 10)
+                height: minimap.rowPitch
+                radius: 10
+                color: rowItem.isRowActive ? minimap.style.workspaceActive : "transparent"
+
+                Behavior on color {
+                    ColorAnimation { duration: 180; easing.type: Easing.OutCubic }
+                }
+            }
+
+            // Clicking empty row area switches workspace (or desktop fallback)
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                cursorShape: Qt.PointingHandCursor
+                onClicked: mouse => {
+                    if (minimap.leopardConnected) {
+                        if (mouse.button === Qt.LeftButton)
+                            minimap.switchWorkspaceOnDevice(rowItem.modelData.number, rowItem.rowDevice)
+                        else if (mouse.button === Qt.RightButton)
+                            minimap.openLauncherPopup()
+                        return
+                    }
+                    if (mouse.button === Qt.MiddleButton) {
+                        if (!rowItem.modelData.isPlaceholderRow && vdesktops.desktops.length > 1)
+                            vdesktops.remove(rowItem.modelData.number)
+                    } else if (mouse.button === Qt.RightButton) {
+                        vdesktops.create()
+                    } else if (!rowItem.modelData.isPlaceholderRow) {
+                        vdesktops.switchTo(rowItem.modelData.number)
+                    } else {
+                        minimap.createAndSwitch(rowItem.modelData.number)
+                    }
+                }
+            }
+
+            // Horizontal scroll wheel inside row with >3 items
+            WheelHandler {
+                target: null
+                enabled: rowItem.maxScrollStart > 0
+                acceptedDevices: PointerDevice.AllDevices
+                grabPermissions: PointerHandler.CanTakeOverFromAnything
+                onWheel: event => {
+                    event.accepted = true
+                    const maxStart = rowItem.maxScrollStart
+                    const dy = event.angleDelta.y !== 0 ? event.angleDelta.y : event.pixelDelta.y
+                    const dx = event.angleDelta.x !== 0 ? event.angleDelta.x : event.pixelDelta.x
+                    const delta = dx !== 0 ? dx : dy
+                    if (delta < 0)
+                        minimap.setRowStart(rowItem.modelData.number, Math.min(maxStart, rowItem.windowStart + 1))
+                    else if (delta > 0)
+                        minimap.setRowStart(rowItem.modelData.number, Math.max(0, rowItem.windowStart - 1))
+                }
+            }
+
+            // 3-column circular window viewport
+            Item {
+                x: minimap.contentPadding
+                width: 3 * minimap.controlSize + 2 * minimap.controlGap
+                height: parent.height
+                clip: true
+
+                Item {
+                    x: -rowItem.windowStart * minimap.controlPitch
+                    width: rowItem.slotCount * minimap.controlPitch - minimap.controlGap
+                    height: parent.height
+
+                    Behavior on x {
+                        NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+                    }
+
+                    Repeater {
+                        model: rowItem.slotCount
+
+                        delegate: Item {
+                            id: slotItem
+
+                            required property int index
+
+                            readonly property bool hasWin: index < rowItem.rowItems.length
+                            readonly property bool isAddSlot: index === rowItem.rowItems.length
+                            readonly property bool isDropTargetSlot: rowItem.isDropHovered && isAddSlot
+                            readonly property bool plusVisible: isAddSlot && rowHover.hovered && minimap.draggingWinData === null
+                            readonly property var winData: hasWin ? rowItem.rowItems[index] : null
+                            readonly property bool emptyActiveRing: index === 0 && rowItem.rowItems.length === 0 && rowItem.isRowActive
+
+                            x: index * minimap.controlPitch
+                            width: minimap.controlSize
+                            height: minimap.controlSize
+
+                            // Drop target circular outline when dragging an app over this workspace
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: slotItem.isDropTargetSlot
+                                radius: width / 2
+                                color: Qt.alpha(minimap.style.accent, 0.08)
+                                border.width: 1
+                                border.color: minimap.style.workspaceOutline
+                                antialiasing: true
+                            }
+
+                            // Empty active ring (PondOS look when active workspace has 0 windows)
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: slotItem.emptyActiveRing && !slotItem.plusVisible && !slotItem.isDropTargetSlot
+                                radius: width / 2
+                                color: "transparent"
+                                border.width: 1
+                                border.color: minimap.style.workspaceActiveRing
+                                antialiasing: true
+
+                                Image {
+                                    anchors.centerIn: parent
+                                    width: 16
+                                    height: 16
+                                    source: Qt.resolvedUrl("../PondShared/assets/navigation/plus.svg")
+                                    sourceSize: Qt.size(32, 32)
+                                }
+                            }
+
+                            // Placeholder dot "•"
+                            Rectangle {
+                                anchors.centerIn: parent
+                                visible: !slotItem.hasWin && !slotItem.emptyActiveRing && !slotItem.plusVisible && !slotItem.isDropTargetSlot
+                                width: 4
+                                height: 4
+                                radius: 2
+                                color: minimap.style.workspacePlaceholder
+                            }
+
+                            // Live app/window circular icon
+                            Item {
+                                anchors.fill: parent
+                                visible: slotItem.hasWin
+                                opacity: (minimap.draggingWinData && slotItem.winData && minimap.draggingWinData.hwnd === slotItem.winData.hwnd) ? 0.35 : 1.0
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: width / 2
+                                    antialiasing: true
+                                    color: slotItem.winData?.active ? Qt.alpha(minimap.style.accent, 0.16)
+                                        : winMouse.containsMouse ? minimap.style.workspaceHover
+                                        : "transparent"
+                                    border.width: slotItem.winData?.active ? 1.5 : (winMouse.containsMouse ? 0 : 1)
+                                    border.color: slotItem.winData?.active ? minimap.style.accent
+                                        : slotItem.winData?.flashing ? minimap.theme.colors.critical
+                                        : minimap.style.workspaceOutline
+
+                                    Behavior on color {
+                                        ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                    }
+                                }
+
+                                Image {
+                                    anchors.centerIn: parent
+                                    width: 18
+                                    height: 18
+                                    source: (slotItem.winData?.icon ?? "").startsWith("image://icon/")
+                                        ? slotItem.winData.icon.replace(/\/\d+$/, "/" + allApps.iconRevision)
+                                        : (slotItem.winData?.icon ?? "")
+                                    sourceSize: Qt.size(36, 36)
+                                    fillMode: Image.PreserveAspectFit
+                                    asynchronous: true
+                                    smooth: true
+                                    opacity: (slotItem.winData?.running ?? false) ? 1.0 : 0.65
+                                }
+
+                                // Subtle running dot when app is open
+                                Rectangle {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    anchors.bottom: parent.bottom
+                                    anchors.bottomMargin: 3
+                                    width: slotItem.winData?.active ? 8 : 4
+                                    height: 2
+                                    radius: 1
+                                    visible: !!(slotItem.winData?.running)
+                                    color: slotItem.winData?.active ? minimap.style.accent : Qt.alpha(minimap.style.text, 0.55)
+                                }
+
+                                ToolTip.visible: winMouse.containsMouse && minimap.draggingWinData === null && (slotItem.winData?.name ?? "") !== ""
+                                ToolTip.delay: 450
+                                ToolTip.text: slotItem.winData?.name ?? ""
+
+                                MouseArea {
+                                    id: winMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    preventStealing: true
+                                    cursorShape: isDragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+
+                                    property real pressX: 0
+                                    property real pressY: 0
+                                    property bool isDragging: false
+
+                                    onPressed: mouse => {
+                                        if (mouse.button === Qt.LeftButton && slotItem.winData && slotItem.winData.running && slotItem.winData.hwnd) {
+                                            pressX = mouse.x
+                                            pressY = mouse.y
+                                            isDragging = false
+                                        }
+                                    }
+
+                                    onPositionChanged: mouse => {
+                                        if (!(pressedButtons & Qt.LeftButton) || !slotItem.winData || !slotItem.winData.running || !slotItem.winData.hwnd)
+                                            return
+                                        const dx = mouse.x - pressX
+                                        const dy = mouse.y - pressY
+                                        if (!isDragging && (dx * dx + dy * dy) >= 36) {
+                                            isDragging = true
+                                            minimap.draggingWinData = slotItem.winData
+                                            minimap.dragSourceDevice = rowItem.rowDevice
+                                            minimap.dragSourceWs = rowItem.modelData.number
+                                        }
+                                        if (isDragging) {
+                                            const pt = winMouse.mapToItem(card, mouse.x, mouse.y)
+                                            minimap.dragCardX = pt.x
+                                            minimap.dragCardY = pt.y
+                                            minimap.updateDropTarget(pt.x, pt.y)
+                                        }
+                                    }
+
+                                    onReleased: mouse => {
+                                        if (isDragging) {
+                                            isDragging = false
+                                            const target = minimap.hoverDropTarget
+                                            const win = minimap.draggingWinData
+                                            const srcDev = minimap.dragSourceDevice
+                                            minimap.draggingWinData = null
+                                            minimap.hoverDropTarget = null
+                                            if (target && win) {
+                                                minimap.moveWindowToTarget(win, srcDev, target.device, target.wsNumber, target.isPlaceholder)
+                                            }
+                                            return
+                                        }
+                                        if (!slotItem.winData)
+                                            return
+                                        if (mouse.button === Qt.MiddleButton) {
+                                            if (slotItem.winData.running && slotItem.winData.hwnd)
+                                                allApps.close(slotItem.winData.hwnd)
+                                            else
+                                                allApps.launch(slotItem.winData.appId)
+                                        } else if (mouse.button === Qt.RightButton) {
+                                            if (slotItem.winData.pinned)
+                                                allApps.unpin(slotItem.winData.appId)
+                                            else if (!slotItem.winData.appId.startsWith("window:"))
+                                                allApps.pin(slotItem.winData.appId)
+                                        } else if (mouse.button === Qt.LeftButton) {
+                                            minimap.activateItem(slotItem.winData)
+                                        }
+                                    }
+
+                                    onCanceled: {
+                                        if (isDragging) {
+                                            isDragging = false
+                                            minimap.draggingWinData = null
+                                            minimap.hoverDropTarget = null
+                                        }
+                                    }
+                                }
+                            }
+
+                            // PondOS '+' launcher button on hover
+                            Item {
+                                anchors.fill: parent
+                                visible: opacity > 0.001
+                                opacity: slotItem.plusVisible ? 1 : 0
+                                scale: slotItem.plusVisible ? 1 : 0.7
+
+                                Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: width / 2
+                                    color: plusMouse.containsMouse ? minimap.style.workspaceHover : "transparent"
+                                    border.width: plusMouse.containsMouse ? 0 : 1
+                                    border.color: minimap.style.workspaceOutline
+                                }
+
+                                Image {
+                                    anchors.centerIn: parent
+                                    width: 16
+                                    height: 16
+                                    source: Qt.resolvedUrl("../PondShared/assets/navigation/plus.svg")
+                                    sourceSize: Qt.size(32, 32)
+                                }
+
+                                MouseArea {
+                                    id: plusMouse
+                                    anchors.fill: parent
+                                    enabled: slotItem.plusVisible
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: minimap.openLauncherPopup()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Workspace number pill on left edge hover (turns into 3-dot drag handle on hover)
+            Rectangle {
+                id: wsHandlePill
+                readonly property bool isDragging: minimap.draggingRowNum === rowItem.modelData.number
+                readonly property bool showHandle: handleMouse.containsMouse || isDragging
+
+                x: -4
+                anchors.verticalCenter: parent.verticalCenter
+                z: 4
+                width: 14
+                height: 20
+                radius: 7
+                opacity: (rowItem.allowRowReorder && !rowItem.modelData.isPlaceholderRow && (cardHoverHandler.hovered || showHandle)) ? 1 : 0
+                visible: opacity > 0.001
+                color: showHandle ? "#787570" : "#6B6864"
+                antialiasing: true
+
+                Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+
+                Text {
+                    anchors.centerIn: parent
+                    visible: !wsHandlePill.showHandle
+                    text: rowItem.modelData.number
+                    color: "#FFFFFF"
+                    font.family: minimap.style.monoFontFamily
+                    font.pixelSize: 10
+                    font.weight: Font.Medium
+                }
+
+                Image {
+                    anchors.centerIn: parent
+                    visible: wsHandlePill.showHandle
+                    width: 2
+                    height: 10
+                    source: Qt.resolvedUrl("../PondShared/assets/navigation/drag-handle.svg")
+                    sourceSize: Qt.size(4, 20)
+                    fillMode: Image.PreserveAspectFit
+                }
+
+                MouseArea {
+                    id: handleMouse
+                    anchors.fill: parent
+                    anchors.margins: -3
+                    hoverEnabled: true
+                    preventStealing: true
+                    enabled: rowItem.allowRowReorder && !rowItem.modelData.isPlaceholderRow
+                    cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+
+                    property real startGlobalY: 0
+
+                    onPressed: mouse => {
+                        startGlobalY = mapToGlobal(mouse.x, mouse.y).y
+                        minimap.draggingRowNum = rowItem.modelData.number
+                        minimap.dragOffsetY = 0
+                    }
+
+                    onPositionChanged: mouse => {
+                        if (!pressed || minimap.draggingRowNum !== rowItem.modelData.number)
+                            return
+                        minimap.dragOffsetY = mapToGlobal(mouse.x, mouse.y).y - startGlobalY
+                    }
+
+                    onReleased: {
+                        if (minimap.draggingRowNum === rowItem.modelData.number) {
+                            const deltaRows = Math.round(minimap.dragOffsetY / minimap.rowPitch)
+                            const targetIdx = rowItem.index + deltaRows
+                            const num = rowItem.modelData.number
+                            minimap.draggingRowNum = -1
+                            minimap.dragOffsetY = 0
+                            if (deltaRows !== 0)
+                                minimap.reorderRow(num, targetIdx)
+                        }
+                    }
+
+                    onCanceled: {
+                        if (minimap.draggingRowNum === rowItem.modelData.number) {
+                            minimap.draggingRowNum = -1
+                            minimap.dragOffsetY = 0
+                        }
+                    }
+                }
+            }
+        }
+
         // Expanded Minimap Grid
         Flickable {
             id: expandedScroll
@@ -681,357 +1405,150 @@ Item {
                 width: expandedScroll.width
                 spacing: minimap.rowGap
 
+                // Single-monitor: flat workspace list
                 Repeater {
-                    model: minimap.spatialRows
+                    model: !minimap.isMultiMonitor ? minimap.spatialRows : []
+                    delegate: WorkspaceRowDelegate {}
+                }
 
-                    delegate: Item {
-                        id: rowItem
+                // Multi-monitor: collapsible Display sections
+                Repeater {
+                    model: minimap.isMultiMonitor ? minimap.displaySections : []
+
+                    delegate: Column {
+                        id: displaySectionCol
 
                         required property var modelData
                         required property int index
 
-                        readonly property int windowStart: Math.min(maxScrollStart, minimap.getRowStart(modelData.number))
-                        readonly property var rowItems: modelData.items
-                        readonly property int slotCount: Math.max(3, rowItems.length + 1)
-                        z: minimap.draggingRowNum === modelData.number ? 10 : 0
-                        transform: Translate {
-                            y: minimap.draggingRowNum === rowItem.modelData.number ? minimap.dragOffsetY : 0
-                        }
-                        readonly property bool isRowActive: modelData.active
-                        readonly property int maxScrollStart: Math.max(0, (rowHover.hovered ? slotCount : rowItems.length) - 3)
-
                         width: expandedColumn.width
-                        height: minimap.controlSize
+                        spacing: 6
 
-                        HoverHandler {
-                            id: rowHover
-                        }
-
-                        // Active row highlight pill
-                        Rectangle {
-                            x: 5
-                            y: -minimap.rowGap / 2
-                            width: Math.max(0, parent.width - 10)
-                            height: minimap.rowPitch
-                            radius: 10
-                            color: rowItem.isRowActive ? minimap.style.workspaceActive : "transparent"
-
-                            Behavior on color {
-                                ColorAnimation { duration: 180; easing.type: Easing.OutCubic }
-                            }
-                        }
-
-                        // Clicking empty row area switches workspace (or desktop fallback)
-                        MouseArea {
-                            anchors.fill: parent
-                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: mouse => {
-                                if (minimap.leopardConnected) {
-                                    if (mouse.button === Qt.LeftButton)
-                                        minimap.switchWorkspace(rowItem.modelData.number)
-                                    else if (mouse.button === Qt.RightButton)
-                                        minimap.openLauncherPopup()
-                                    return
-                                }
-                                if (mouse.button === Qt.MiddleButton) {
-                                    if (!rowItem.modelData.isPlaceholderRow && vdesktops.desktops.length > 1)
-                                        vdesktops.remove(rowItem.modelData.number)
-                                } else if (mouse.button === Qt.RightButton) {
-                                    vdesktops.create()
-                                } else if (!rowItem.modelData.isPlaceholderRow) {
-                                    vdesktops.switchTo(rowItem.modelData.number)
-                                } else {
-                                    minimap.createAndSwitch(rowItem.modelData.number)
-                                }
-                            }
-                        }
-
-                        // Horizontal scroll wheel inside row with >3 items
-                        WheelHandler {
-                            target: null
-                            enabled: rowItem.maxScrollStart > 0
-                            acceptedDevices: PointerDevice.AllDevices
-                            grabPermissions: PointerHandler.CanTakeOverFromAnything
-                            onWheel: event => {
-                                event.accepted = true
-                                const maxStart = rowItem.maxScrollStart
-                                const dy = event.angleDelta.y !== 0 ? event.angleDelta.y : event.pixelDelta.y
-                                const dx = event.angleDelta.x !== 0 ? event.angleDelta.x : event.pixelDelta.x
-                                const delta = dx !== 0 ? dx : dy
-                                if (delta < 0)
-                                    minimap.setRowStart(rowItem.modelData.number, Math.min(maxStart, rowItem.windowStart + 1))
-                                else if (delta > 0)
-                                    minimap.setRowStart(rowItem.modelData.number, Math.max(0, rowItem.windowStart - 1))
-                            }
-                        }
-
-                        // 3-column circular window viewport
+                        // Thin divider between Display sections
                         Item {
-                            x: minimap.contentPadding
-                            width: 3 * minimap.controlSize + 2 * minimap.controlGap
-                            height: parent.height
-                            clip: true
+                            visible: displaySectionCol.index > 0
+                            width: displaySectionCol.width
+                            height: 7
 
-                            Item {
-                                x: -rowItem.windowStart * minimap.controlPitch
-                                width: rowItem.slotCount * minimap.controlPitch - minimap.controlGap
-                                height: parent.height
-
-                                Behavior on x {
-                                    NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
-                                }
-
-                                Repeater {
-                                    model: rowItem.slotCount
-
-                                    delegate: Item {
-                                        id: slotItem
-
-                                        required property int index
-
-                                        readonly property bool hasWin: index < rowItem.rowItems.length
-                                        readonly property bool isAddSlot: index === rowItem.rowItems.length
-                                        readonly property bool plusVisible: isAddSlot && rowHover.hovered
-                                        readonly property var winData: hasWin ? rowItem.rowItems[index] : null
-                                        readonly property bool emptyActiveRing: index === 0 && rowItem.rowItems.length === 0 && rowItem.isRowActive
-
-                                        x: index * minimap.controlPitch
-                                        width: minimap.controlSize
-                                        height: minimap.controlSize
-
-                                        // Empty active ring (PondOS look when active workspace has 0 windows)
-                                        Rectangle {
-                                            anchors.fill: parent
-                                            visible: slotItem.emptyActiveRing && !slotItem.plusVisible
-                                            radius: width / 2
-                                            color: "transparent"
-                                            border.width: 1
-                                            border.color: minimap.style.workspaceActiveRing
-                                            antialiasing: true
-
-                                            Image {
-                                                anchors.centerIn: parent
-                                                width: 16
-                                                height: 16
-                                                source: Qt.resolvedUrl("../PondShared/assets/navigation/plus.svg")
-                                                sourceSize: Qt.size(32, 32)
-                                            }
-                                        }
-
-                                        // Placeholder dot "•"
-                                        Rectangle {
-                                            anchors.centerIn: parent
-                                            visible: !slotItem.hasWin && !slotItem.emptyActiveRing && !slotItem.plusVisible
-                                            width: 4
-                                            height: 4
-                                            radius: 2
-                                            color: minimap.style.workspacePlaceholder
-                                        }
-
-                                        // Live app/window circular icon
-                                        Item {
-                                            anchors.fill: parent
-                                            visible: slotItem.hasWin
-
-                                            Rectangle {
-                                                anchors.fill: parent
-                                                radius: width / 2
-                                                antialiasing: true
-                                                color: slotItem.winData?.active ? Qt.alpha(minimap.style.accent, 0.16)
-                                                    : winMouse.containsMouse ? minimap.style.workspaceHover
-                                                    : "transparent"
-                                                border.width: slotItem.winData?.active ? 1.5 : (winMouse.containsMouse ? 0 : 1)
-                                                border.color: slotItem.winData?.active ? minimap.style.accent
-                                                    : slotItem.winData?.flashing ? minimap.theme.colors.critical
-                                                    : minimap.style.workspaceOutline
-
-                                                Behavior on color {
-                                                    ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
-                                                }
-                                            }
-
-                                            Image {
-                                                anchors.centerIn: parent
-                                                width: 18
-                                                height: 18
-                                                source: (slotItem.winData?.icon ?? "").startsWith("image://icon/")
-                                                    ? slotItem.winData.icon.replace(/\/\d+$/, "/" + allApps.iconRevision)
-                                                    : (slotItem.winData?.icon ?? "")
-                                                sourceSize: Qt.size(36, 36)
-                                                fillMode: Image.PreserveAspectFit
-                                                asynchronous: true
-                                                smooth: true
-                                                opacity: (slotItem.winData?.running ?? false) ? 1.0 : 0.65
-                                            }
-
-                                            // Subtle running dot when app is open
-                                            Rectangle {
-                                                anchors.horizontalCenter: parent.horizontalCenter
-                                                anchors.bottom: parent.bottom
-                                                anchors.bottomMargin: 3
-                                                width: slotItem.winData?.active ? 8 : 4
-                                                height: 2
-                                                radius: 1
-                                                visible: !!(slotItem.winData?.running)
-                                                color: slotItem.winData?.active ? minimap.style.accent : Qt.alpha(minimap.style.text, 0.55)
-                                            }
-
-                                            ToolTip.visible: winMouse.containsMouse && (slotItem.winData?.name ?? "") !== ""
-                                            ToolTip.delay: 450
-                                            ToolTip.text: slotItem.winData?.name ?? ""
-
-                                            MouseArea {
-                                                id: winMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-                                                onClicked: mouse => {
-                                                    if (!slotItem.winData)
-                                                        return
-                                                    if (mouse.button === Qt.MiddleButton) {
-                                                        if (slotItem.winData.running && slotItem.winData.hwnd)
-                                                            allApps.close(slotItem.winData.hwnd)
-                                                        else
-                                                            allApps.launch(slotItem.winData.appId)
-                                                    } else if (mouse.button === Qt.RightButton) {
-                                                        if (slotItem.winData.pinned)
-                                                            allApps.unpin(slotItem.winData.appId)
-                                                        else if (!slotItem.winData.appId.startsWith("window:"))
-                                                            allApps.pin(slotItem.winData.appId)
-                                                    } else {
-                                                        minimap.activateItem(slotItem.winData)
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        // PondOS '+' launcher button on hover
-                                        Item {
-                                            anchors.fill: parent
-                                            visible: opacity > 0.001
-                                            opacity: slotItem.plusVisible ? 1 : 0
-                                            scale: slotItem.plusVisible ? 1 : 0.7
-
-                                            Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                                            Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-
-                                            Rectangle {
-                                                anchors.fill: parent
-                                                radius: width / 2
-                                                color: plusMouse.containsMouse ? minimap.style.workspaceHover : "transparent"
-                                                border.width: plusMouse.containsMouse ? 0 : 1
-                                                border.color: minimap.style.workspaceOutline
-                                            }
-
-                                            Image {
-                                                anchors.centerIn: parent
-                                                width: 16
-                                                height: 16
-                                                source: Qt.resolvedUrl("../PondShared/assets/navigation/plus.svg")
-                                                sourceSize: Qt.size(32, 32)
-                                            }
-
-                                            MouseArea {
-                                                id: plusMouse
-                                                anchors.fill: parent
-                                                enabled: slotItem.plusVisible
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: minimap.openLauncherPopup()
-                                            }
-                                        }
-                                    }
-                                }
+                            Rectangle {
+                                x: minimap.contentPadding
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(0, parent.width - minimap.contentPadding * 2)
+                                height: 1
+                                color: minimap.style.sidebarBorder
                             }
                         }
 
-                        // Workspace number pill on left edge hover (turns into 3-dot drag handle on hover)
-                        Rectangle {
-                            id: wsHandlePill
-                            readonly property bool isDragging: minimap.draggingRowNum === rowItem.modelData.number
-                            readonly property bool showHandle: handleMouse.containsMouse || isDragging
+                        // Display header ("Display 1 ^", "Display 2 v")
+                        Item {
+                            width: displaySectionCol.width
+                            height: 28
 
-                            x: -4
-                            anchors.verticalCenter: parent.verticalCenter
-                            z: 4
-                            width: 14
-                            height: 20
-                            radius: 7
-                            opacity: (!rowItem.modelData.isPlaceholderRow && (cardHoverHandler.hovered || showHandle)) ? 1 : 0
-                            visible: opacity > 0.001
-                            color: showHandle ? "#787570" : "#6B6864"
-                            antialiasing: true
-
-                            Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                            Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+                            Rectangle {
+                                x: 5
+                                width: Math.max(0, parent.width - 10)
+                                height: parent.height
+                                radius: 8
+                                color: displayHdrMouse.containsMouse ? minimap.style.workspaceHover : "transparent"
+                            }
 
                             Text {
-                                anchors.centerIn: parent
-                                visible: !wsHandlePill.showHandle
-                                text: rowItem.modelData.number
-                                color: "#FFFFFF"
-                                font.family: minimap.style.monoFontFamily
-                                font.pixelSize: 10
+                                x: minimap.contentPadding
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: displaySectionCol.modelData.title
+                                color: minimap.style.sidebarForeground
+                                font.family: minimap.style.bodyFontFamily
+                                font.pixelSize: 13
                                 font.weight: Font.Medium
                             }
 
                             Image {
-                                anchors.centerIn: parent
-                                visible: wsHandlePill.showHandle
-                                width: 2
-                                height: 10
-                                source: Qt.resolvedUrl("../PondShared/assets/navigation/drag-handle.svg")
-                                sourceSize: Qt.size(4, 20)
-                                fillMode: Image.PreserveAspectFit
+                                id: displayChevron
+                                anchors.right: parent.right
+                                anchors.rightMargin: minimap.contentPadding
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 11
+                                height: 11
+                                source: Qt.resolvedUrl(displaySectionCol.modelData.expanded
+                                    ? "../PondShared/assets/navigation/chevron-up.svg"
+                                    : "../PondShared/assets/navigation/chevron-down.svg")
+                                sourceSize: Qt.size(22, 22)
+                                visible: false
+                            }
+
+                            MultiEffect {
+                                anchors.fill: displayChevron
+                                source: displayChevron
+                                colorization: 1.0
+                                colorizationColor: displayHdrMouse.containsMouse ? minimap.style.sidebarForeground : minimap.style.sidebarMuted
                             }
 
                             MouseArea {
-                                id: handleMouse
+                                id: displayHdrMouse
                                 anchors.fill: parent
-                                anchors.margins: -3
                                 hoverEnabled: true
-                                preventStealing: true
-                                enabled: !rowItem.modelData.isPlaceholderRow
-                                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: minimap.toggleDisplayExpanded(displaySectionCol.modelData.device)
+                            }
+                        }
 
-                                property real startGlobalY: 0
+                        // Display workspace rows
+                        Column {
+                            width: displaySectionCol.width
+                            spacing: minimap.rowGap
+                            visible: displaySectionCol.modelData.expanded
 
-                                onPressed: mouse => {
-                                    startGlobalY = mapToGlobal(mouse.x, mouse.y).y
-                                    minimap.draggingRowNum = rowItem.modelData.number
-                                    minimap.dragOffsetY = 0
-                                }
-
-                                onPositionChanged: mouse => {
-                                    if (!pressed || minimap.draggingRowNum !== rowItem.modelData.number)
-                                        return
-                                    minimap.dragOffsetY = mapToGlobal(mouse.x, mouse.y).y - startGlobalY
-                                }
-
-                                onReleased: {
-                                    if (minimap.draggingRowNum === rowItem.modelData.number) {
-                                        const deltaRows = Math.round(minimap.dragOffsetY / minimap.rowPitch)
-                                        const targetIdx = rowItem.index + deltaRows
-                                        const num = rowItem.modelData.number
-                                        minimap.draggingRowNum = -1
-                                        minimap.dragOffsetY = 0
-                                        if (deltaRows !== 0)
-                                            minimap.reorderRow(num, targetIdx)
-                                    }
-                                }
-
-                                onCanceled: {
-                                    if (minimap.draggingRowNum === rowItem.modelData.number) {
-                                        minimap.draggingRowNum = -1
-                                        minimap.dragOffsetY = 0
-                                    }
+                            Repeater {
+                                model: displaySectionCol.modelData.expanded ? displaySectionCol.modelData.rows : []
+                                delegate: WorkspaceRowDelegate {
+                                    rowDevice: displaySectionCol.modelData.device
+                                    allowRowReorder: false
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+
+        // Floating dragged app icon pill (purple ring following cursor)
+        Item {
+            id: draggedWinPill
+
+            visible: minimap.draggingWinData !== null
+            x: Math.round(minimap.dragCardX - width / 2)
+            y: Math.round(minimap.dragCardY - height / 2)
+            width: minimap.controlSize
+            height: minimap.controlSize
+            z: 50
+
+            Rectangle {
+                anchors.fill: parent
+                radius: width / 2
+                color: minimap.style.sidebarBackground
+                antialiasing: true
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                radius: width / 2
+                color: Qt.alpha(minimap.style.accent, 0.25)
+                border.width: 1.5
+                border.color: minimap.style.accent
+                antialiasing: true
+            }
+
+            Image {
+                anchors.centerIn: parent
+                width: 18
+                height: 18
+                source: (minimap.draggingWinData?.icon ?? "").startsWith("image://icon/")
+                    ? minimap.draggingWinData.icon.replace(/\/\d+$/, "/" + allApps.iconRevision)
+                    : (minimap.draggingWinData?.icon ?? "")
+                sourceSize: Qt.size(36, 36)
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                smooth: true
             }
         }
 

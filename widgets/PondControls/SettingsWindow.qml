@@ -35,7 +35,7 @@ Window {
     onRecordingHotkeyChanged: if (recordingChangeCallback) recordingChangeCallback(recordingHotkey)
 
     property bool opened: false
-    property string activePage: "" // "", "appearance", "wallpaper", "system", "keybinds", "widgets", "information"
+    property string activePage: "" // "", "appearance", "wallpaper", "system", "keybinds", "widgets", "information", "updates"
     property int revealStep: -1
     property string pendingPowerAction: ""
     property bool infoProbedThisSession: false
@@ -62,14 +62,17 @@ Window {
         return defaults
     }
 
-    readonly property bool cardsOpen: opened && activePage === ""
-    readonly property bool modalOpen: opened && activePage !== ""
+    property bool trayOnlyMode: false
+    readonly property bool cardsOpen: opened && activePage === "" && !trayOnlyMode
+    readonly property bool trayVisible: opened && (cardsOpen || trayOnlyMode)
+    readonly property bool modalOpen: opened && activePage !== "" && !trayOnlyMode
 
     signal closed
 
     function openOverlay() {
         closeCleanup.stop()
         revealTimer.stop()
+        trayOnlyMode = false
         activePage = ""
         pendingPowerAction = ""
         recordingActionId = ""
@@ -92,6 +95,24 @@ Window {
             revealTimer.restart()
             win.update()
         })
+    }
+
+    function openTrayOnly() {
+        closeCleanup.stop()
+        revealTimer.stop()
+        trayOnlyMode = true
+        activePage = ""
+        pendingPowerAction = ""
+        recordingActionId = ""
+        revealStep = -1
+        x = area.x
+        y = area.y
+        width = area.width
+        height = area.height
+        visible = true
+        requestActivate()
+        opened = true
+        Qt.callLater(() => win.update())
     }
 
     function dismissOverlay(powerAction: string) {
@@ -155,6 +176,16 @@ Window {
     NotificationCenter { id: dndCenter }
     DoNotDisturb { id: dndFallback }
     BatteryMonitor { id: batMonitor; updateInterval: 5000 }
+    AvailableUpdates { id: availableUpdates }
+
+    readonly property string updatesCheckedLabel: {
+        const at = availableUpdates.checked
+        if (!(at instanceof Date) || isNaN(at))
+            return ""
+        const time = Qt.formatTime(at, Qt.locale().timeFormat(Locale.ShortFormat))
+        return at.toDateString() === new Date().toDateString() ? time
+            : `${Qt.locale().dayName(at.getDay(), Locale.ShortFormat)} ${time}`
+    }
 
     SystrayModel {
         id: trayModel
@@ -180,6 +211,7 @@ Window {
         onTriggered: {
             if (!win.opened) {
                 win.visible = false
+                win.trayOnlyMode = false
                 const act = win.pendingPowerAction
                 win.pendingPowerAction = ""
                 win.closed()
@@ -194,7 +226,7 @@ Window {
         id: dimBg
         anchors.fill: parent
         color: "#101010"
-        opacity: win.opened ? win.style.overlayOpacity : 0
+        opacity: win.opened && !win.trayOnlyMode ? win.style.overlayOpacity : 0
         Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
     }
 
@@ -234,7 +266,7 @@ Window {
         height: trayBar.height
         radius: 8
         color: "transparent"
-        visible: win.style.translucent && win.cardsOpen && trayBar.visible && trayBar.opacity > 0.001
+        visible: win.style.translucent && win.trayVisible && trayBar.visible && trayBar.opacity > 0.001
         opacity: trayBar.opacity
     }
 
@@ -255,7 +287,7 @@ Window {
         border.width: 1
         border.color: win.style.translucent ? win.style.menuControl : win.style.panelBorder
         visible: (pinnedTrayRep.count + unpinnedTrayRep.count) > 0 && opacity > 0.001
-        opacity: win.cardsOpen ? 1 : 0
+        opacity: win.trayVisible ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
         component TrayIconChip: Rectangle {
@@ -315,6 +347,87 @@ Window {
                 model: trayModel.unpinnedIcons
                 delegate: TrayIconChip {}
             }
+        }
+    }
+
+    // Bottom Floating Updates Pill Button (shown in purple only when updates are available)
+    Rectangle {
+        id: updateBarBlurTarget
+        x: updateBar.x
+        y: updateBar.y
+        width: updateBar.width
+        height: updateBar.height
+        radius: updateBar.radius
+        color: "transparent"
+        visible: win.style.translucent && updateBar.shown && updateBar.visible && updateBar.opacity > 0.001
+        opacity: updateBar.opacity
+    }
+
+    Backdrop {
+        bar: win.barWindow
+        item: updateBarBlurTarget
+    }
+
+    Rectangle {
+        id: updateBar
+
+        readonly property bool hasUpdates: availableUpdates.count > 0 || availableUpdates.restartRequired
+        readonly property bool shown: win.cardsOpen && hasUpdates
+
+        z: 3
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 15
+        width: updateBarRow.implicitWidth + 24
+        height: 34
+        radius: win.style.radiusMd
+        color: Qt.alpha(win.style.accent, updateBarHover.hovered ? 0.24 : 0.14)
+        border.width: 1
+        border.color: Qt.alpha(win.style.accent, updateBarHover.hovered ? 0.55 : 0.35)
+        enabled: shown
+        visible: opacity > 0.001
+        opacity: shown ? 1 : 0
+        antialiasing: true
+
+        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: win.style.controlDuration; easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: win.style.controlDuration; easing.type: Easing.OutCubic } }
+
+        Row {
+            id: updateBarRow
+            anchors.centerIn: parent
+            spacing: 8
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: availableUpdates.count > 0
+                    ? `Update available \u00B7 ${availableUpdates.count}`
+                    : "Restart required"
+                color: win.style.accent
+                opacity: 0.95
+                font.family: win.style.bodyFontFamily
+                font.weight: Font.Medium
+                font.pixelSize: win.style.fontCaption
+            }
+
+            PondIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                style: win.style
+                size: 13
+                source: availableUpdates.count > 0
+                    ? Qt.resolvedUrl("../PondShared/assets/updates/available.svg")
+                    : Qt.resolvedUrl("../PondShared/assets/updates/restart.svg")
+                tintColor: win.style.accent
+                tinted: true
+                forceTint: true
+                opacity: 0.95
+            }
+        }
+
+        HoverHandler { id: updateBarHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler {
+            enabled: updateBar.shown
+            onTapped: win.activePage = "updates"
         }
     }
 
@@ -826,6 +939,7 @@ Window {
             if (win.activePage === "system") return systemModalComp
             if (win.activePage === "keybinds") return keybindsModalComp
             if (win.activePage === "widgets") return widgetsModalComp
+            if (win.activePage === "updates") return updatesModalComp
             return null
         }
     }
@@ -1192,6 +1306,7 @@ Window {
             readonly property string currentWallpaper: win.barController && ("wallpaperCurrentPath" in win.barController) ? (win.barController.wallpaperCurrentPath || "") : ""
             readonly property var customItems: win.barController && ("wallpaperItems" in win.barController) ? (win.barController.wallpaperItems || []) : []
             readonly property var includedItems: win.barController && ("includedWallpapers" in win.barController) ? (win.barController.includedWallpapers || []) : []
+            readonly property var thumbMap: win.barController && ("wallpaperThumbs" in win.barController) ? (win.barController.wallpaperThumbs || ({})) : ({})
             readonly property bool wallpaperBusy: win.barController && ("wallpaperBusy" in win.barController) ? !!win.barController.wallpaperBusy : false
 
             readonly property var tileModel: {
@@ -1240,6 +1355,14 @@ Window {
             function toFileUrl(p: string): string {
                 if (!p) return ""
                 return encodeURI("file:///" + p.replace(/\\/g, "/")).replace(/#/g, "%23")
+            }
+
+            function toThumbUrl(p: string): string {
+                if (!p) return ""
+                const k = p.toLowerCase()
+                if (thumbMap && (k in thumbMap) && thumbMap[k])
+                    return toFileUrl(thumbMap[k])
+                return toFileUrl(p)
             }
 
             function baseName(p: string): string {
@@ -1435,7 +1558,7 @@ Window {
                 cellWidth: 288
                 cellHeight: 167
                 clip: true
-                cacheBuffer: 340
+                cacheBuffer: 1000
                 boundsBehavior: Flickable.StopAtBounds
                 model: wpModal.tileModel
 
@@ -1535,14 +1658,15 @@ Window {
                                 anchors.fill: parent
                                 color: win.style.backSurface
 
-                                // Custom Wallpaper Thumbnail
+                                // Custom Wallpaper Thumbnail (uses pre-generated 368x207 JPEG cache for instant load)
                                 Image {
                                     anchors.fill: parent
                                     asynchronous: true
+                                    cache: true
                                     autoTransform: true
                                     fillMode: Image.PreserveAspectCrop
-                                    source: wpTile.isAdd ? "" : wpModal.toFileUrl(wpTile.filePath)
-                                    sourceSize: Qt.size(552, 310)
+                                    source: wpTile.isAdd ? "" : wpModal.toThumbUrl(wpTile.filePath)
+                                    sourceSize: Qt.size(368, 207)
                                 }
                             }
 
@@ -1922,6 +2046,7 @@ Window {
                     title: "Controls & System",
                     items: [
                         { id: "settings", label: "Open Settings" },
+                        { id: "systray", label: "Show System Tray" },
                         { id: "audio", label: "Open Volume & Mixer" },
                         { id: "wifi", label: "Open Wi-Fi" },
                         { id: "bluetooth", label: "Open Bluetooth" },
@@ -2829,6 +2954,614 @@ Window {
                 z: 15
                 accessibleLabel: "Back to system settings"
                 onClicked: win.activePage = "system"
+            }
+        }
+    }
+
+    // Modal 6: Updates Modal (AvailableUpdates API, standardized Pond modal & scrollbar)
+    Component {
+        id: updatesModalComp
+
+        Item {
+            id: upModal
+
+            property string selectedSource: "all"
+            property var selectedKeys: ({})
+
+            function itemKey(u: var): string {
+                return u ? (`${u.source || ""}:${u.id || ""}`) : ""
+            }
+
+            function isItemSelected(u: var): bool {
+                const k = itemKey(u)
+                return k !== ":" && !!selectedKeys[k]
+            }
+
+            function toggleItemSelection(u: var) {
+                const k = itemKey(u)
+                if (k === ":")
+                    return
+                const next = Object.assign({}, selectedKeys)
+                if (next[k])
+                    delete next[k]
+                else
+                    next[k] = true
+                selectedKeys = next
+            }
+
+            function clearSelection() {
+                selectedKeys = ({})
+            }
+
+            readonly property var filterTabs: {
+                const tabs = [{ id: "all", label: "All", count: availableUpdates.count }]
+                const srcs = availableUpdates.sources || []
+                for (let i = 0; i < srcs.length; i++) {
+                    const s = srcs[i]
+                    if (s && s.installed) {
+                        tabs.push({
+                            id: s.id,
+                            label: s.id === "windows" ? "Windows" : s.name,
+                            count: s.count
+                        })
+                    }
+                }
+                return tabs
+            }
+
+            readonly property var filteredUpdates: {
+                const list = availableUpdates.updates || []
+                if (selectedSource === "all")
+                    return list
+                return list.filter(u => u && u.source === selectedSource)
+            }
+
+            readonly property var wingetIds: filteredUpdates
+                .filter(u => u && u.source === "winget")
+                .map(u => u.id)
+            readonly property var scoopIds: filteredUpdates
+                .filter(u => u && u.source === "scoop")
+                .map(u => u.id)
+            readonly property var windowsIds: filteredUpdates
+                .filter(u => u && u.source === "windows")
+                .map(u => u.id)
+            readonly property int packageCount: wingetIds.length + scoopIds.length
+
+            readonly property var selectedVisibleItems: filteredUpdates
+                .filter(u => !!upModal.selectedKeys[upModal.itemKey(u)])
+            readonly property int selectedCount: selectedVisibleItems.length
+            readonly property var selectedWingetIds: selectedVisibleItems
+                .filter(u => u && u.source === "winget")
+                .map(u => u.id)
+            readonly property var selectedScoopIds: selectedVisibleItems
+                .filter(u => u && u.source === "scoop")
+                .map(u => u.id)
+            readonly property var selectedWindowsIds: selectedVisibleItems
+                .filter(u => u && u.source === "windows")
+                .map(u => u.id)
+
+            readonly property var visibleErrors: {
+                const srcs = availableUpdates.sources || []
+                return srcs.filter(s => s && s.installed && s.error !== ""
+                    && (selectedSource === "all" || s.id === selectedSource))
+            }
+            readonly property bool showRestartBanner: availableUpdates.restartRequired
+                && (selectedSource === "all" || selectedSource === "windows")
+            readonly property bool anyInstalling: (availableUpdates.sources || []).some(s => s && s.installing)
+            readonly property bool selectedInstalling: selectedSource === "all"
+                ? anyInstalling
+                : (availableUpdates.sources || []).some(s => s && s.id === selectedSource && s.installing)
+
+            function sourceLabel(srcId: string): string {
+                if (srcId === "windows") return "Windows"
+                if (srcId === "winget") return "Winget"
+                if (srcId === "scoop") return "Scoop"
+                return srcId
+            }
+
+            implicitWidth: win.style.modalWidth
+            implicitHeight: Math.min(620, Math.max(360, win.height - 70))
+            scale: Math.min(1, (win.width - 60) / implicitWidth)
+
+            PondPanelSurface {
+                anchors.fill: parent
+                style: win.style
+                modalMode: true
+                borderRadius: win.style.modalRadius
+            }
+
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
+
+            PondModalHeader {
+                style: win.style
+                title: "Updates"
+
+                PondButton {
+                    style: win.style
+                    variant: "compact"
+                    text: availableUpdates.checking ? "Checking..." : "Refresh"
+                    iconSource: Qt.resolvedUrl("../PondShared/assets/weather/refresh.svg")
+                    iconSize: 13
+                    enabled: !availableUpdates.checking
+                    onClicked: availableUpdates.check("")
+                }
+            }
+
+            // Thin accent progress indicator while checking or installing
+            Item {
+                x: win.style.modalContentPadding
+                y: 68
+                width: upModal.width - win.style.modalContentPadding * 2
+                height: 2
+                clip: true
+                visible: availableUpdates.checking || upModal.anyInstalling
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 1
+                    color: win.style.outline
+                }
+
+                Rectangle {
+                    id: loadingSlide
+                    width: parent.width * 0.34
+                    height: parent.height
+                    radius: 1
+                    color: win.style.accent
+
+                    SequentialAnimation on x {
+                        running: availableUpdates.checking || upModal.anyInstalling
+                        loops: Animation.Infinite
+                        NumberAnimation {
+                            from: -loadingSlide.width
+                            to: upModal.width - win.style.modalContentPadding * 2
+                            duration: 1100
+                            easing.type: Easing.InOutCubic
+                        }
+                    }
+                }
+            }
+
+            // Source filter pills (All / Windows / Winget / Scoop)
+            Row {
+                id: filterRow
+                x: win.style.modalContentPadding
+                y: 78
+                height: 30
+                spacing: win.style.spaceSm
+
+                Repeater {
+                    model: upModal.filterTabs
+
+                    delegate: Rectangle {
+                        id: filterPill
+
+                        required property var modelData
+                        readonly property bool active: upModal.selectedSource === modelData.id
+                        readonly property bool hovered: filterHover.hovered
+
+                        width: filterPillContent.implicitWidth + 24
+                        height: 30
+                        radius: 15
+                        color: active
+                            ? Qt.alpha(win.style.accent, hovered ? 0.30 : 0.22)
+                            : (hovered ? win.style.drawerHover : win.style.drawerFill)
+                        border.width: 1
+                        border.color: active ? Qt.alpha(win.style.accent, 0.50) : win.style.outline
+                        antialiasing: true
+
+                        Behavior on color { ColorAnimation { duration: win.style.controlDuration; easing.type: Easing.OutCubic } }
+                        Behavior on border.color { ColorAnimation { duration: win.style.controlDuration; easing.type: Easing.OutCubic } }
+
+                        Row {
+                            id: filterPillContent
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: filterPill.modelData.label
+                                color: filterPill.active ? win.style.accent : win.style.text
+                                opacity: filterPill.active ? 1.0 : 0.85
+                                font.family: win.style.bodyFontFamily
+                                font.weight: Font.Medium
+                                font.pixelSize: win.style.fontCaption
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: String(filterPill.modelData.count)
+                                color: filterPill.active ? win.style.accent : win.style.text
+                                opacity: filterPill.active ? 0.85 : 0.50
+                                font.family: win.style.bodyFontFamily
+                                font.weight: Font.Medium
+                                font.pixelSize: win.style.fontSmall
+                            }
+                        }
+
+                        HoverHandler { id: filterHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: upModal.selectedSource = filterPill.modelData.id }
+                    }
+                }
+            }
+
+            // Optional restart & error notices
+            Column {
+                id: statusBanners
+                x: win.style.modalContentPadding
+                y: 118
+                width: upModal.width - win.style.modalContentPadding * 2
+                spacing: win.style.spaceSm
+
+                PondListRow {
+                    width: parent.width
+                    visible: upModal.showRestartBanner
+                    style: win.style
+                    rowHeight: 44
+                    bordered: true
+                    clickable: false
+
+                    Row {
+                        anchors.fill: parent
+                        anchors.leftMargin: win.style.modalRowPadding
+                        anchors.rightMargin: win.style.modalRowPadding
+                        spacing: 10
+
+                        PondIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            style: win.style
+                            size: 16
+                            source: Qt.resolvedUrl("../PondShared/assets/updates/restart.svg")
+                            tintColor: win.style.lowAmber
+                            tinted: true
+                            forceTint: true
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - 26
+                            elide: Text.ElideRight
+                            text: "Restart your PC to finish installing Windows updates"
+                            color: win.style.text
+                            opacity: 0.9
+                            font.family: win.style.bodyFontFamily
+                            font.pixelSize: win.style.fontCaption
+                        }
+                    }
+                }
+
+                Repeater {
+                    model: upModal.visibleErrors
+                    delegate: PondListRow {
+                        id: errRow
+                        required property var modelData
+                        width: statusBanners.width
+                        style: win.style
+                        rowHeight: 44
+                        bordered: true
+                        clickable: false
+
+                        Text {
+                            anchors.left: parent.left
+                            anchors.leftMargin: win.style.modalRowPadding
+                            anchors.right: retryBtn.left
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            elide: Text.ElideRight
+                            text: `${errRow.modelData.name}: ${errRow.modelData.error}`
+                            color: win.style.errorText
+                            font.family: win.style.bodyFontFamily
+                            font.pixelSize: win.style.fontCaption
+                        }
+
+                        PondButton {
+                            id: retryBtn
+                            anchors.right: parent.right
+                            anchors.rightMargin: win.style.modalRowPadding
+                            anchors.verticalCenter: parent.verticalCenter
+                            style: win.style
+                            variant: "compact"
+                            text: "Retry"
+                            onClicked: availableUpdates.check(errRow.modelData.id)
+                        }
+                    }
+                }
+            }
+
+            ListView {
+                id: upList
+                x: win.style.modalContentPadding
+                y: statusBanners.height > 0 ? 118 + statusBanners.height + win.style.spaceSm : 120
+                width: upModal.width - win.style.modalContentPadding * 2
+                height: Math.max(80, upModal.height - y - 82)
+                clip: true
+                spacing: win.style.spaceSm
+                boundsBehavior: Flickable.StopAtBounds
+                model: upModal.filteredUpdates
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOff }
+
+                delegate: PondListRow {
+                    id: upRow
+
+                    required property var modelData
+                    required property int index
+
+                    readonly property bool isSelected: upModal.isItemSelected(modelData)
+                    readonly property bool isPackaged: modelData.source !== "windows"
+                    readonly property string detailText: isPackaged
+                        ? `${modelData.installedVersion || "Unknown"}  \u2192  ${modelData.availableVersion}`
+                        : ([modelData.category, modelData.kb, modelData.severity,
+                            modelData.downloaded ? "Downloaded" : ""].filter(p => p).join(" \u00B7 ") || "Windows Update")
+
+                    width: upList.width
+                    style: win.style
+                    rowHeight: 60
+                    bordered: true
+                    selected: isSelected
+                    clickable: !upModal.anyInstalling
+                    onClicked: {
+                        if (!circleMouse.containsMouse)
+                            availableUpdates.install(upRow.modelData.source, [upRow.modelData.id])
+                    }
+
+                    // Clickable number / selection circle badge
+                    Rectangle {
+                        id: indexCircle
+                        x: win.style.modalRowPadding
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 28
+                        height: 28
+                        radius: 14
+                        color: upRow.isSelected
+                            ? win.style.accent
+                            : (circleMouse.containsMouse ? Qt.alpha(win.style.accent, 0.18) : Qt.alpha(win.style.text, 0.06))
+                        border.width: 1
+                        border.color: upRow.isSelected
+                            ? win.style.accent
+                            : (circleMouse.containsMouse ? Qt.alpha(win.style.accent, 0.55) : win.style.outline)
+                        antialiasing: true
+
+                        Behavior on color { ColorAnimation { duration: win.style.controlDuration; easing.type: Easing.OutCubic } }
+                        Behavior on border.color { ColorAnimation { duration: win.style.controlDuration; easing.type: Easing.OutCubic } }
+
+                        Text {
+                            anchors.centerIn: parent
+                            visible: !upRow.isSelected
+                            text: String(upRow.index + 1)
+                            color: circleMouse.containsMouse ? win.style.accent : win.style.text
+                            opacity: circleMouse.containsMouse ? 0.95 : 0.65
+                            font.family: win.style.bodyFontFamily
+                            font.weight: Font.Medium
+                            font.pixelSize: win.style.fontCaption
+                        }
+
+                        PondIcon {
+                            anchors.centerIn: parent
+                            visible: upRow.isSelected
+                            style: win.style
+                            size: 13
+                            source: Qt.resolvedUrl("../PondShared/assets/check.svg")
+                            tintColor: win.style.accentText
+                            tinted: true
+                            forceTint: true
+                        }
+
+                        MouseArea {
+                            id: circleMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: mouse => {
+                                mouse.accepted = true
+                                upModal.toggleItemSelection(upRow.modelData)
+                            }
+                        }
+                    }
+
+                    Column {
+                        anchors.left: indexCircle.right
+                        anchors.leftMargin: 12
+                        anchors.right: sourceBadge.left
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 3
+
+                        Text {
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: upRow.modelData.name || upRow.modelData.id || ""
+                            color: win.style.text
+                            font.family: win.style.bodyFontFamily
+                            font.weight: Font.Medium
+                            font.pixelSize: win.style.fontSubhead
+                        }
+
+                        Text {
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: upRow.detailText
+                            color: win.style.text
+                            opacity: 0.55
+                            font.family: upRow.isPackaged ? win.style.monoFontFamily : win.style.bodyFontFamily
+                            font.pixelSize: win.style.fontSmall
+                        }
+                    }
+
+                    Rectangle {
+                        id: sourceBadge
+                        anchors.right: parent.right
+                        anchors.rightMargin: win.style.modalRowPadding
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: sourceBadgeText.implicitWidth + 16
+                        height: 24
+                        radius: win.style.radiusSm
+                        color: win.style.drawerHover
+                        border.width: 1
+                        border.color: win.style.outline
+
+                        Text {
+                            id: sourceBadgeText
+                            anchors.centerIn: parent
+                            text: upModal.sourceLabel(upRow.modelData.source)
+                            color: win.style.text
+                            opacity: 0.85
+                            font.family: win.style.bodyFontFamily
+                            font.weight: Font.Medium
+                            font.pixelSize: win.style.fontSmall
+                        }
+                    }
+                }
+            }
+
+            // Shared Pond scrollbar along modal edge
+            PondScrollBar {
+                style: win.style
+                flickable: upList
+            }
+
+            // Empty / Checking state centered in list area
+            Column {
+                anchors.centerIn: upList
+                visible: upModal.filteredUpdates.length === 0
+                spacing: 8
+
+                PondIcon {
+                    id: emptyUpdatesIcon
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    style: win.style
+                    size: 28
+                    source: availableUpdates.checking
+                        ? Qt.resolvedUrl("../PondShared/assets/weather/refresh.svg")
+                        : (availableUpdates.restartRequired
+                            ? Qt.resolvedUrl("../PondShared/assets/updates/restart.svg")
+                            : Qt.resolvedUrl("../PondShared/assets/updates/complete.svg"))
+                    tintColor: availableUpdates.checking
+                        ? win.style.text
+                        : (availableUpdates.restartRequired ? win.style.lowAmber : win.style.chargeGreen)
+                    tinted: true
+                    forceTint: true
+                    opacity: availableUpdates.checking ? 0.75 : 0.95
+
+                    RotationAnimator on rotation {
+                        running: upModal.visible && upModal.filteredUpdates.length === 0 && availableUpdates.checking
+                        from: 0
+                        to: 360
+                        duration: 1100
+                        loops: Animation.Infinite
+                        onRunningChanged: {
+                            if (!running)
+                                emptyUpdatesIcon.rotation = 0
+                        }
+                    }
+                }
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: availableUpdates.checking
+                        ? "Checking for updates..."
+                        : (availableUpdates.restartRequired ? "Restart required" : "Everything is up to date")
+                    color: win.style.text
+                    font.family: win.style.bodyFontFamily
+                    font.weight: Font.Medium
+                    font.pixelSize: win.style.fontSubhead
+                }
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: win.updatesCheckedLabel !== ""
+                        ? `Checked ${win.updatesCheckedLabel}`
+                        : "Windows Update, Winget, and Scoop"
+                    color: win.style.text
+                    opacity: 0.5
+                    font.family: win.style.bodyFontFamily
+                    font.pixelSize: win.style.fontCaption
+                }
+            }
+
+            // Bottom action bar
+            Item {
+                x: win.style.modalContentPadding
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 20
+                width: upModal.width - win.style.modalContentPadding * 2
+                height: 48
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.right: footerActions.left
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    elide: Text.ElideRight
+                    text: upModal.anyInstalling
+                        ? "Updating in terminal..."
+                        : (availableUpdates.checking
+                            ? "Checking for updates..."
+                            : (win.updatesCheckedLabel !== "" ? `Checked ${win.updatesCheckedLabel}` : ""))
+                    color: win.style.text
+                    opacity: 0.5
+                    font.family: win.style.bodyFontFamily
+                    font.pixelSize: win.style.fontCaption
+                }
+
+                Row {
+                    id: footerActions
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: win.style.spaceSm
+
+                    PondButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: upModal.selectedSource === "all" && upModal.packageCount > 0 && upModal.windowsIds.length > 0
+                        style: win.style
+                        variant: "secondary"
+                        text: "Windows Update"
+                        onClicked: availableUpdates.install("windows", upModal.windowsIds)
+                    }
+
+                    PondButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: upModal.filteredUpdates.length > 0
+                        style: win.style
+                        variant: "primary"
+                        enabled: !upModal.selectedInstalling
+                        text: {
+                            if (upModal.selectedCount > 0)
+                                return upModal.selectedInstalling ? "Updating..." : `Update selected (${upModal.selectedCount})`
+                            if (upModal.selectedSource === "windows" || (upModal.selectedSource === "all" && upModal.packageCount === 0))
+                                return "Open Windows Update"
+                            return upModal.selectedInstalling ? "Updating..." : `Update all (${upModal.packageCount})`
+                        }
+                        onClicked: {
+                            if (upModal.selectedCount > 0) {
+                                if (upModal.selectedWingetIds.length > 0)
+                                    availableUpdates.install("winget", upModal.selectedWingetIds)
+                                if (upModal.selectedScoopIds.length > 0)
+                                    availableUpdates.install("scoop", upModal.selectedScoopIds)
+                                if (upModal.selectedWindowsIds.length > 0 && upModal.selectedWingetIds.length === 0 && upModal.selectedScoopIds.length === 0)
+                                    availableUpdates.install("windows", upModal.selectedWindowsIds)
+                                upModal.clearSelection()
+                                return
+                            }
+                            if (upModal.selectedSource === "windows" || (upModal.selectedSource === "all" && upModal.packageCount === 0)) {
+                                availableUpdates.install("windows", upModal.windowsIds)
+                                return
+                            }
+                            if (upModal.wingetIds.length > 0)
+                                availableUpdates.install("winget", upModal.wingetIds)
+                            if (upModal.scoopIds.length > 0)
+                                availableUpdates.install("scoop", upModal.scoopIds)
+                        }
+                    }
+                }
+            }
+
+            PondCloseButton {
+                style: win.style
+                x: parent.width - 20
+                y: -13
+                z: 15
+                accessibleLabel: "Close updates"
+                onClicked: win.activePage = ""
             }
         }
     }

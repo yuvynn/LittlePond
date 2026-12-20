@@ -178,9 +178,9 @@ Item {
             PondIcon {
                 id: weatherIcon
                 x: pondWeather.style.cardPadding
-                y: 14
+                y: 12
                 style: pondWeather.style
-                size: 22
+                size: 32
                 source: pondWeather.iconFor(forecast.condition)
                 tintColor: pondWeather.style.sidebarForeground
                 forceTint: true
@@ -189,8 +189,8 @@ Item {
 
             // Humidity % next to icon
             Text {
-                x: 39
-                y: 17
+                x: 48
+                y: 20
                 text: pondWeather.humidityDisplay
                 color: pondWeather.style.sidebarForeground
                 opacity: 0.72
@@ -206,8 +206,8 @@ Item {
                 y: 7
                 text: pondWeather.tempDisplay
                 color: pondWeather.style.sidebarForeground
-                font.family: pondWeather.style.bodyFontFamily
-                font.weight: Font.Light
+                font.family: "Advent Pro"
+                font.weight: Normal
                 font.pixelSize: 31
                 font.letterSpacing: -1.0
             }

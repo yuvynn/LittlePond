@@ -27,10 +27,12 @@ bars:
         - PondWeather
         - PondMinimap
         - PondMedia
+        - PondLyrics
         - PondObs
         - PondTodo
         - PondNotifications
       bottom:
+        - PondBluetoothBattery
         - PondQuickBar
         - PondSystem
         - PondGpu

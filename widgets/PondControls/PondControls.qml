@@ -299,7 +299,7 @@ Item {
             bar.activePopup = ""
         if (!settingsWindow) {
             const screen = pondControls.Screen
-            const comp = Qt.createComponent(Qt.resolvedUrl("SettingsWindow.qml?rev=20261210_03"))
+            const comp = Qt.createComponent(Qt.resolvedUrl("SettingsWindow.qml?rev=20261217_06"))
             if (comp.status !== Component.Ready) {
                 console.warn("SettingsWindow load error:", comp.errorString())
                 return null
@@ -336,13 +336,31 @@ Item {
         const sw = ensureSettingsWindow()
         if (!sw)
             return
-        if (sw.visible) {
+        if (sw.visible && !sw.trayOnlyMode) {
             sw.dismissOverlay("")
         } else {
             const screen = pondControls.Screen
             sw.area = Qt.rect(screen.virtualX, screen.virtualY, screen.width, screen.height)
             sw.openOverlay()
         }
+    }
+
+    function toggleTrayOnly() {
+        const sw = ensureSettingsWindow()
+        if (!sw)
+            return
+        if (sw.visible && sw.trayOnlyMode) {
+            sw.dismissOverlay("")
+            return
+        }
+        if (wifiPopup) wifiPopup.close()
+        if (audioPopup) audioPopup.close()
+        if (bluetoothPopup) bluetoothPopup.close()
+        if ("activePopup" in bar)
+            bar.activePopup = ""
+        const screen = pondControls.Screen
+        sw.area = Qt.rect(screen.virtualX, screen.virtualY, screen.width, screen.height)
+        sw.openTrayOnly()
     }
 
     function openSettingsPage(page: string) {
@@ -464,6 +482,11 @@ Item {
         keys: pondControls.isRecordingKeybind ? "" : (pondControls.activeKeybinds.settings || "")
         screen: "active"
         onActivated: pondControls.toggleSettings()
+    }
+    Hotkey {
+        keys: pondControls.isRecordingKeybind ? "" : (pondControls.activeKeybinds.systray || "")
+        screen: "active"
+        onActivated: pondControls.toggleTrayOnly()
     }
     Hotkey {
         keys: pondControls.isRecordingKeybind ? "" : (pondControls.activeKeybinds.appearance || "")
@@ -966,5 +989,11 @@ Item {
             else if (pondControls.bluetoothPopup && !pondControls.bluetoothPopup.visible && "activePopup" in pondControls.bar && pondControls.bar.activePopup === "bluetooth")
                 pondControls.bar.activePopup = ""
         }
+    }
+
+    // Keep AvailableUpdates active from startup so updates are already populated before Settings opens
+    readonly property int backgroundUpdateCount: backgroundUpdates.count
+    AvailableUpdates {
+        id: backgroundUpdates
     }
 }

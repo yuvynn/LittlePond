@@ -133,6 +133,41 @@ BackdropPopup {
         }
     }
 
+    readonly property bool _targetWifiConnected: {
+        if (!popup.visible || popup.statusPhase !== "connecting")
+            return false
+        if (popup.wifi.connecting || popup.wifi.error !== "")
+            return false
+        if (popup.connections.primary?.kind === "wifi") {
+            const primarySsid = popup.connections.primary.ssid || ""
+            if (!primarySsid || !popup.pendingSsid || primarySsid === popup.pendingSsid || popup.pendingSsid === "Hidden network")
+                return true
+        }
+        const nets = popup.wifi.networks
+        if (nets) {
+            for (let i = 0; i < nets.length; i++) {
+                const n = nets[i]
+                if (n && n.connected && (!popup.pendingSsid || popup.pendingSsid === "Hidden network" || n.ssid === popup.pendingSsid))
+                    return true
+            }
+        }
+        return false
+    }
+
+    function markWifiConnected() {
+        if (popup.statusPhase !== "connecting")
+            return
+        const connectedSsid = popup.connections.primary?.ssid || popup.pendingSsid
+        popup.statusPhase = "connected"
+        popup.statusMessage = `Connected to \u201c${connectedSsid}\u201d`
+        closeDelay.restart()
+    }
+
+    on_TargetWifiConnectedChanged: {
+        if (_targetWifiConnected)
+            markWifiConnected()
+    }
+
     // Monitor WifiNetworks state changes to drive the Status card transitions
     Connections {
         target: popup.wifi
@@ -143,16 +178,12 @@ BackdropPopup {
             if (popup.wifi.error !== "") {
                 popup.statusPhase = "failed"
                 popup.statusMessage = popup.errorTexts[popup.wifi.error] ?? popup.wifi.error
-                if (popup.stack.currentPage !== "status")
-                    popup.stack.push("status", { ssid: popup.pendingSsid })
+                if (stack.currentPage !== "status")
+                    stack.push("status", { ssid: popup.pendingSsid })
                 if (popup.wifi.error === "invalidCredential")
                     passwordErrorDelay.restart()
-            } else if (!popup.wifi.connecting && popup.statusPhase === "connecting") {
-                if (popup.connections.primary.kind === "wifi") {
-                    popup.statusPhase = "connected"
-                    popup.statusMessage = `Connected to \u201c${popup.connections.primary.ssid || popup.pendingSsid}\u201d`
-                    closeDelay.restart()
-                }
+            } else if (popup._targetWifiConnected) {
+                popup.markWifiConnected()
             }
         }
     }
@@ -609,14 +640,33 @@ BackdropPopup {
             property PondStyle style: popup.style
 
             readonly property string ssidName: String(selection?.ssid || popup.connections.primary.ssid || "")
-            readonly property bool isConnected: !!selection?.connected
-                || (popup.connections.primary.kind === "wifi" && popup.connections.primary.ssid === ssidName)
+            readonly property var liveNetwork: {
+                const nets = popup.wifi.networks
+                if (nets && ssidName !== "") {
+                    for (let i = 0; i < nets.length; i++) {
+                        if (nets[i] && nets[i].ssid === ssidName)
+                            return nets[i]
+                    }
+                }
+                return null
+            }
+            readonly property bool isConnected: {
+                if (popup.connections.primary.kind === "wifi" && popup.connections.primary.ssid === ssidName)
+                    return true
+                if (liveNetwork !== null)
+                    return !!liveNetwork.connected
+                return false
+            }
+            readonly property bool isKnown: !!(liveNetwork?.known ?? selection?.known)
+            readonly property int liveQuality: liveNetwork?.quality ?? selection?.quality ?? popup.connections.primary.signal ?? 0
+            readonly property bool liveSecured: !!(liveNetwork?.secured ?? selection?.secured)
+            readonly property bool liveAutoConnect: liveNetwork?.autoConnect ?? selection?.autoConnect ?? true
             readonly property var detailRows: [
-                { label: "Status", value: isConnected ? (popup.connections.primary.connectivity === "internet" ? "Connected" : "No internet") : "Saved network" },
-                { label: "Signal Quality", value: `${selection?.quality ?? popup.connections.primary.signal ?? 0}%` },
+                { label: "Status", value: isConnected ? (popup.connections.primary.connectivity === "internet" ? "Connected" : "No internet") : (isKnown ? "Saved network" : "Disconnected") },
+                { label: "Signal Quality", value: `${liveQuality}%` },
                 { label: "IPv4 Address", value: isConnected ? (popup.connections.primary.ipAddress || "\u2014") : "\u2014" },
                 { label: "Adapter", value: isConnected ? (popup.connections.primary.adapter || "\u2014") : "\u2014" },
-                { label: "Security", value: selection?.secured ? "WPA2 / WPA3" : "Open" }
+                { label: "Security", value: liveSecured ? "WPA2 / WPA3" : "Open" }
             ]
 
             implicitWidth: detRoot.style.panelWidth
@@ -637,7 +687,7 @@ BackdropPopup {
             WifiSignalIcon {
                 x: 276
                 y: 24
-                quality: detRoot.selection?.quality ?? 80
+                quality: detRoot.liveQuality
                 iconStyle: detRoot.style
             }
 
@@ -664,7 +714,7 @@ BackdropPopup {
                 style: detRoot.style
                 variant: "secondary"
                 text: "Forget"
-                enabled: detRoot.interactive && !!(detRoot.selection?.known || detRoot.isConnected)
+                enabled: detRoot.interactive && (detRoot.isKnown || detRoot.isConnected)
                 onClicked: popup.forgetNetwork(detRoot.ssidName)
             }
 
@@ -680,7 +730,7 @@ BackdropPopup {
                     if (detRoot.isConnected)
                         popup.disconnectActive()
                     else
-                        popup.connectNetwork(detRoot.ssidName, "", false, detRoot.selection?.autoConnect ?? true)
+                        popup.connectNetwork(detRoot.ssidName, "", false, detRoot.liveAutoConnect)
                 }
             }
         }
@@ -1036,7 +1086,7 @@ BackdropPopup {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: popup.statusMessage
-                color: popup.statusPhase === "failed" ? statRoot.style.accent : statRoot.style.text
+                color: (popup.statusPhase === "connected" || popup.statusPhase === "failed") ? statRoot.style.accent : statRoot.style.text
                 font.family: statRoot.style.titleFontFamily
                 font.weight: Font.Normal
                 font.pixelSize: statRoot.style.fontSectionTitle

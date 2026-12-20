@@ -437,6 +437,7 @@ Item {
         readonly property int itemCount: center.notifications.length
         readonly property bool listMode: itemCount >= 2
         readonly property real maxPanelHeight: Math.min(647, Math.max(200, pondNotifications.sidebarHeight - 20))
+        readonly property real topPad: (!listMode && itemCount === 1) ? 8 : 0
         readonly property real singleCardHeight: notifList.contentHeight > 0 ? notifList.contentHeight : 76
         readonly property real panelHeight: itemCount === 0
             ? 76
@@ -446,7 +447,7 @@ Item {
 
         title: "Notifications"
         width: 288
-        height: panelHeight
+        height: topPad + panelHeight
         anchor: pondNotifications
         font: pondNotifications.theme.popup.font
         theme: pondNotifications.theme
@@ -470,7 +471,7 @@ Item {
                 id: notifSurface
 
                 x: 0
-                y: 0
+                y: popup.topPad
                 width: 280
                 height: popup.panelHeight
                 style: pondNotifications.style
@@ -547,9 +548,9 @@ Item {
 
                 x: 0
                 y: popup.listMode ? 52 : 0
-                topMargin: popup.listMode ? 8 : 0
+                topMargin: popup.listMode ? 8 : popup.topPad
                 width: 288
-                height: Math.max(0, popup.panelHeight - y)
+                height: Math.max(0, popup.height - y)
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 visible: popup.itemCount > 0
@@ -667,7 +668,7 @@ Item {
                     Rectangle {
                         id: rowCloseBtn
                         x: 264
-                        y: (!popup.listMode && rowCard.index === 0) ? 0 : -8
+                        y: -8
                         z: 2
                         width: 24
                         height: 24

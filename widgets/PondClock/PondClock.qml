@@ -239,7 +239,7 @@ Item {
                 text: pondClock.timeDigits
                 color: pondClock.style.sidebarForeground
                 font.family: "Advent Pro"
-                font.weight: Font.Light
+                font.weight: Font.Normal
                 font.pixelSize: 36
                 minimumPixelSize: 22
                 fontSizeMode: Text.HorizontalFit

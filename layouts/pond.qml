@@ -39,6 +39,7 @@ Bar {
 
     readonly property var defaultKeybinds: ({
         settings: "",
+        systray: "",
         appearance: "",
         wallpaper: "",
         keybinds: "",
@@ -488,6 +489,33 @@ Bar {
         wallpaperActionProc.run()
     }
 
+    property var wallpaperThumbs: ({})
+
+    function ensureWallpaperThumbs() {
+        const script = wallpaperScriptPath()
+        const statePath = FileStore.resolve("pond-wallpaper.json")
+        if (!script)
+            return
+        if (wallpaperThumbsProc.running)
+            wallpaperThumbsProc.kill()
+        const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Action", "thumbs"]
+        if (statePath) {
+            args.push("-Path")
+            args.push(statePath)
+        }
+        wallpaperThumbsProc.command = ["powershell.exe"].concat(args)
+        wallpaperThumbsProc.run()
+    }
+
+    Process {
+        id: wallpaperThumbsProc
+        format: "json"
+        onFinished: {
+            if (wallpaperThumbsProc.data && wallpaperThumbsProc.data.thumbs)
+                pondBar.wallpaperThumbs = wallpaperThumbsProc.data.thumbs
+        }
+    }
+
     function applyDaylightWallpaper(forceApply: bool) {
         const args = ["-Action", "gradient"]
         if (forceApply)
@@ -659,6 +687,7 @@ Bar {
         })
         readWallpaperState()
         Qt.callLater(() => {
+            ensureWallpaperThumbs()
             if (wallpaperDynamicEnabled)
                 applyDaylightWallpaper(false)
             else
@@ -680,6 +709,13 @@ Bar {
 
     Process {
         id: wallpaperSaveProc
+        property bool needsThumbRefresh: false
+        onFinished: {
+            if (needsThumbRefresh) {
+                needsThumbRefresh = false
+                pondBar.ensureWallpaperThumbs()
+            }
+        }
     }
 
     Process {
@@ -732,6 +768,7 @@ Bar {
                 }
                 pondBar.wallpaperFiles = nextFiles
                 pondBar.rebuildWallpaperItems(null)
+                wallpaperSaveProc.needsThumbRefresh = true
                 pondBar.saveWallpaperState()
             } else if (pendingKind === "browse-folder" || pendingKind === "scan-folder") {
                 const fld = res.folder || ""
@@ -939,7 +976,7 @@ Bar {
             }
 
             Backdrop {
-                bar: barMenu.bar
+                bar: barMenu.bar.Window.window
                 item: menuBackdropMask
             }
 

@@ -32,6 +32,46 @@ Item {
     readonly property real heightProgress: style.collapseHeight(collapseProgress)
 
     readonly property bool hasPlayer: player.available
+    readonly property var mediaApp: audio.apps.find(entry => (player.appId !== "" && entry.appId === player.appId)
+        || (player.process !== "" && entry.process.toLowerCase() === player.process.toLowerCase())) ?? null
+    readonly property string appIcon: resolveAppIcon()
+
+    function resolveAppIcon() {
+        if (!player.available)
+            return ""
+        if (mediaApp && mediaApp.icon)
+            return mediaApp.icon
+
+        const apps = appLibrary.apps || []
+        const rev = appLibrary.iconRevision
+        const aid = (player.appId || "").toLowerCase()
+        const aname = (player.appName || "").toLowerCase()
+        const proc = (player.process || "").toLowerCase().replace(/\.exe$/, "")
+
+        const formatIcon = raw => {
+            if (!raw) return ""
+            return raw.startsWith("image://icon/") ? raw.replace(/\/\d+$/, "/" + rev) : raw
+        }
+
+        for (let i = 0; i < apps.length; i++) {
+            const a = apps[i]
+            if (!a || !a.icon) continue
+            const id = (a.id || "").toLowerCase()
+            const name = (a.name || "").toLowerCase()
+            if ((aid && id === aid) || (aname && name === aname) || (proc && (id === proc || name === proc)))
+                return formatIcon(a.icon)
+        }
+        for (let i = 0; i < apps.length; i++) {
+            const a = apps[i]
+            if (!a || !a.icon) continue
+            const id = (a.id || "").toLowerCase()
+            const name = (a.name || "").toLowerCase()
+            if ((aname && (name.includes(aname) || aname.includes(name)))
+                || (proc && (id.includes(proc) || name.includes(proc))))
+                return formatIcon(a.icon)
+        }
+        return ""
+    }
     readonly property bool shown: !settings.hideEmpty || hasPlayer
     readonly property bool revealed: hasPlayer && mediaHover.hovered
 
@@ -63,6 +103,14 @@ Item {
     NowPlaying {
         id: player
         positionInterval: 1000
+    }
+
+    AudioOutput {
+        id: audio
+    }
+
+    LaunchpadApps {
+        id: appLibrary
     }
 
     HoverHandler {
@@ -109,16 +157,25 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 radius: pondMedia.style.radiusXs
-                color: pondMedia.style.sidebarBorder
+                color: pondMedia.style.drawerFill
                 visible: thumb.status !== Image.Ready
 
                 Image {
+                    id: noCoverNote
                     anchors.centerIn: parent
-                    width: 18
-                    height: 18
-                    source: Qt.resolvedUrl("../PondShared/assets/media/play.svg")
+                    width: Math.round(artwork.artSize * 0.45)
+                    height: width
+                    source: Qt.resolvedUrl("../PondShared/assets/media/music-note.svg")
                     sourceSize: Qt.size(36, 36)
-                    opacity: 0.45
+                    visible: false
+                }
+
+                MultiEffect {
+                    anchors.fill: noCoverNote
+                    source: noCoverNote
+                    colorization: 1.0
+                    colorizationColor: pondMedia.style.sidebarForeground
+                    opacity: 0.55
                 }
             }
 
@@ -158,6 +215,49 @@ Item {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: player.openApp()
             }
+
+            // Circular media source app badge straddling the bottom-center edge of the cover
+            Item {
+                id: sourceBadge
+
+                readonly property real badgeSize: Math.round(pondMedia.style.lerp(16, 14, pondMedia.widthProgress))
+
+                x: Math.round((parent.width - width) / 2)
+                y: Math.round(parent.height - height / 2)
+                width: badgeSize
+                height: badgeSize
+                z: 3
+                visible: pondMedia.hasPlayer && sourceIcon.status === Image.Ready
+
+                Item {
+                    anchors.fill: parent
+                    layer.enabled: true
+                    layer.effect: MultiEffect {
+                        maskEnabled: true
+                        maskSource: sourceBadgeMask
+                        maskThresholdMin: 0.5
+                        maskSpreadAtMin: 1
+                    }
+
+                    Image {
+                        id: sourceIcon
+                        anchors.fill: parent
+                        source: pondMedia.appIcon
+                        sourceSize: Qt.size(32, 32)
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        smooth: true
+                    }
+
+                    Rectangle {
+                        id: sourceBadgeMask
+                        anchors.fill: parent
+                        radius: width / 2
+                        visible: false
+                        layer.enabled: true
+                    }
+                }
+            }
         }
 
         // Metadata clipped neatly as card narrows, with marquee scroll + pause when text overflows
@@ -180,6 +280,10 @@ Item {
 
                 readonly property real overflow: Math.max(0, mqLabel.implicitWidth - width)
                 readonly property bool shouldScroll: overflow > 1 && width > 8 && pondMedia.hasPlayer && pondMedia.widthProgress < 0.25
+                readonly property bool fadeActive: overflow > 1 && width > 16 && pondMedia.widthProgress < 0.25
+                readonly property real leftFade: fadeActive ? Math.min(1, Math.max(0, scrollOffset / 8)) : 0
+                readonly property real rightFade: fadeActive ? Math.min(1, Math.max(0, (overflow - scrollOffset) / 8)) : 0
+                readonly property real fadeFraction: Math.min(0.28, 22 / Math.max(1, width))
 
                 height: mqLabel.implicitHeight
                 clip: true
@@ -193,16 +297,44 @@ Item {
                         scrollOffset = 0
                 }
 
-                Text {
-                    id: mqLabel
-                    x: -mq.scrollOffset
-                    text: mq.text
-                    textFormat: Text.PlainText
-                    color: mq.textColor
-                    opacity: mq.textOpacity
-                    font.family: pondMedia.style.bodyFontFamily
-                    font.weight: mq.fontWeight
-                    font.pixelSize: mq.pixelSize
+                Item {
+                    id: mqViewport
+                    anchors.fill: parent
+                    clip: true
+                    layer.enabled: mq.fadeActive
+                    layer.effect: MultiEffect {
+                        autoPaddingEnabled: false
+                        maskEnabled: true
+                        maskSource: fadeMask
+                        maskThresholdMin: 0.01
+                        maskSpreadAtMin: 0.99
+                    }
+
+                    Text {
+                        id: mqLabel
+                        x: -mq.scrollOffset
+                        text: mq.text
+                        textFormat: Text.PlainText
+                        color: mq.textColor
+                        opacity: mq.textOpacity
+                        font.family: pondMedia.style.bodyFontFamily
+                        font.weight: mq.fontWeight
+                        font.pixelSize: mq.pixelSize
+                    }
+
+                    Rectangle {
+                        id: fadeMask
+                        anchors.fill: parent
+                        visible: false
+                        layer.enabled: true
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 1.0 - mq.leftFade) }
+                            GradientStop { position: mq.fadeFraction; color: "#FFFFFF" }
+                            GradientStop { position: 1.0 - mq.fadeFraction; color: "#FFFFFF" }
+                            GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 1.0 - mq.rightFade) }
+                        }
+                    }
                 }
 
                 SequentialAnimation {
