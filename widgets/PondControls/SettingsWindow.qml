@@ -127,6 +127,8 @@ Window {
     property bool infoProbedThisSession: false
     property var infoCache: readInfoCache()
 
+    readonly property PondData pondData: PondData {}
+
     function readInfoCache(): var {
         const defaults = ({
             os: "Windows 11",
@@ -137,7 +139,7 @@ Window {
             memory: "Reading...",
             disk: "Reading..."
         })
-        const raw = FileStore.read(FileStore.resolve("pond-sysinfo.json"))
+        const raw = pondData.read("pond-sysinfo.json")
         if (raw && raw.trim().length > 0) {
             try {
                 const parsed = JSON.parse(raw)
@@ -267,7 +269,7 @@ Window {
     readonly property var customCatalog: _loadCatalog()
 
     function _loadCatalog() {
-        const comp = Qt.createComponent(Qt.resolvedUrl("../PondCustomComponents/CustomCatalog.qml?rev=20261222_01"))
+        const comp = Qt.createComponent(Qt.resolvedUrl("../PondCustomComponents/CustomCatalog.qml?rev=20261224_02"))
         if (comp.status === Component.Ready)
             return comp.createObject(win)
         return fallbackCatalog
@@ -281,7 +283,7 @@ Window {
         property var config: ({})
         property bool previewMode: true
         Component.onCompleted: {
-            setSource(Qt.resolvedUrl("../PondCustomComponents/CustomComponentView.qml?rev=20261222_02"), {
+            setSource(Qt.resolvedUrl("../PondCustomComponents/CustomComponentView.qml?rev=20261224_02"), {
                 style: lpv.style,
                 telemetry: lpv.telemetry,
                 componentType: lpv.componentType,
@@ -4162,16 +4164,26 @@ Window {
 
                                         Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
-                                        LivePreviewView {
+                                        Rectangle {
                                             anchors.centerIn: parent
                                             width: 156
-                                            height: Math.min(104, widTile.modelData.expandedHeight)
-                                            style: win.style
-                                            telemetry: settingsCustomTelemetry
-                                            componentType: widTile.modelData.type
-                                            config: widTile.modelData.defaultConfig
-                                            previewMode: true
+                                            height: widTile.modelData.expandedHeight
+                                            scale: Math.min(148 / 156, 102 / Math.max(1, widTile.modelData.expandedHeight))
+                                            radius: Math.min(14, widTile.modelData.expandedHeight * 0.34)
+                                            color: Qt.rgba(1, 1, 1, 0.055)
+                                            border.width: 1
+                                            border.color: Qt.rgba(1, 1, 1, 0.10)
+                                            antialiasing: true
                                             opacity: (win.dragCardActive && win.dragCardType === widTile.modelData.type) ? 0.25 : 1.0
+
+                                            LivePreviewView {
+                                                anchors.fill: parent
+                                                style: win.style
+                                                telemetry: settingsCustomTelemetry
+                                                componentType: widTile.modelData.type
+                                                config: widTile.modelData.defaultConfig
+                                                previewMode: true
+                                            }
                                         }
 
                                         MouseArea {

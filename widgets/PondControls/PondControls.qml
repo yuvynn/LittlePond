@@ -80,11 +80,12 @@ Item {
     property var audioPopup: null
     property var bluetoothPopup: null
     property Window settingsWindow: null
+    readonly property PondData pondData: PondData {}
     property string settingsHotkey: readSavedSettingsHotkey()
 
     function readSavedSettingsHotkey(): string {
-        const raw = FileStore.read(FileStore.resolve("pond-settings-hotkey.txt"))
-        if (raw === null || raw === undefined)
+        const raw = pondData.read("pond-settings-hotkey.txt")
+        if (raw === null || raw === undefined || raw === "")
             return settings.settingsHotkey
         return raw.trim().toLowerCase()
     }
@@ -94,16 +95,7 @@ Item {
         settingsHotkey = cleaned
         if (settingsWindow)
             settingsWindow.settingsHotkey = cleaned
-        const statePath = FileStore.resolve("pond-settings-hotkey.txt")
-        if (!statePath)
-            return
-        const safePath = statePath.replace(/'/g, "''")
-        const safeVal = cleaned.replace(/'/g, "''")
-        const ps = `[IO.File]::WriteAllText('${safePath}','${safeVal}',(New-Object Text.UTF8Encoding $false))`
-        if (hotkeySaveProc.running)
-            hotkeySaveProc.kill()
-        hotkeySaveProc.command = ["powershell.exe", "-NoProfile", "-Command", ps]
-        hotkeySaveProc.run()
+        pondData.write("pond-settings-hotkey.txt", cleaned)
     }
 
     function selectPondTheme(themeKey: string) {
@@ -309,7 +301,7 @@ Item {
             bar.activePopup = ""
         if (!settingsWindow) {
             const screen = pondControls.Screen
-            const comp = Qt.createComponent(Qt.resolvedUrl("SettingsWindow.qml?rev=20261222_03"))
+            const comp = Qt.createComponent(Qt.resolvedUrl("SettingsWindow.qml?rev=20261224_02"))
             if (comp.status !== Component.Ready) {
                 console.warn("SettingsWindow load error:", comp.errorString())
                 return null

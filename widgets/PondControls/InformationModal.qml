@@ -101,12 +101,14 @@ Item {
         }
     }
 
+    readonly property PondData pondData: PondData {}
+
     Process {
         id: sysProbe
         format: "json"
         command: [
             "powershell", "-NoProfile", "-Command",
-            "$cachePath = '" + FileStore.resolve("pond-sysinfo.json").replace(/'/g, "''") + "'; $os = Get-CimInstance Win32_OperatingSystem; $cs = Get-CimInstance Win32_ComputerSystem; $bb = Get-CimInstance Win32_BaseBoard; $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1; $gpu = Get-CimInstance Win32_VideoController | Select-Object -First 1; $disk = Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='C:'\"; $json = [PSCustomObject]@{ os = ($os.Caption -replace 'Microsoft ', '') + ' (' + $os.BuildNumber + ')'; host = $cs.Manufacturer + ' ' + $cs.Model; board = ($bb.Manufacturer + ' ' + $bb.Product).Trim(); cpu = $cpu.Name.Trim(); gpu = $gpu.Name.Trim(); memory = [string]([math]::Round($cs.TotalPhysicalMemory / 1GB, 1)) + ' GB'; disk = [string]([math]::Round($disk.Size / 1GB)) + ' GB (' + [string]([math]::Round($disk.FreeSpace / 1GB)) + ' GB free)' } | ConvertTo-Json -Compress; [IO.File]::WriteAllText($cachePath, $json, (New-Object Text.UTF8Encoding $false)); $json"
+            "$cachePath = '" + root.pondData.file("pond-sysinfo.json").replace(/'/g, "''") + "'; $os = Get-CimInstance Win32_OperatingSystem; $cs = Get-CimInstance Win32_ComputerSystem; $bb = Get-CimInstance Win32_BaseBoard; $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1; $gpu = Get-CimInstance Win32_VideoController | Select-Object -First 1; $disk = Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='C:'\"; $json = [PSCustomObject]@{ os = ($os.Caption -replace 'Microsoft ', '') + ' (' + $os.BuildNumber + ')'; host = $cs.Manufacturer + ' ' + $cs.Model; board = ($bb.Manufacturer + ' ' + $bb.Product).Trim(); cpu = $cpu.Name.Trim(); gpu = $gpu.Name.Trim(); memory = [string]([math]::Round($cs.TotalPhysicalMemory / 1GB, 1)) + ' GB'; disk = [string]([math]::Round($disk.Size / 1GB)) + ' GB (' + [string]([math]::Round($disk.FreeSpace / 1GB)) + ' GB free)' } | ConvertTo-Json -Compress; [IO.File]::WriteAllText($cachePath, $json, (New-Object Text.UTF8Encoding $false)); $json"
         ]
         onFinished: {
             if (sysProbe.data) {

@@ -9,6 +9,8 @@ import "../widgets/PondCustomComponents"
 Bar {
     id: pondBar
 
+    readonly property PondData pondData: PondData {}
+
     function readConfiguredCollapsed(): bool {
         const raw = FileStore.read(FileStore.resolve("config.yaml"))
         const m = raw ? raw.match(/^\s*thickness:\s*(\d+)/m) : null
@@ -16,7 +18,7 @@ Bar {
     }
 
     function readSavedPondTheme(): string {
-        const raw = FileStore.read(FileStore.resolve("pond-theme.txt"))
+        const raw = pondData.read("pond-theme.txt")
         const key = raw ? raw.trim().toLowerCase() : ""
         if (["north", "hazel", "wisteria", "daylight", "unthemed"].includes(key))
             return key
@@ -80,7 +82,7 @@ Bar {
 
     function readSavedKeybinds(): var {
         const result = Object.assign({}, defaultKeybinds)
-        const raw = FileStore.read(FileStore.resolve("pond-keybinds.json"))
+        const raw = pondData.read("pond-keybinds.json")
         if (raw && raw.trim().length > 0) {
             try {
                 const parsed = JSON.parse(raw)
@@ -96,16 +98,7 @@ Bar {
     }
 
     function saveKeybindsToDisk(kb: var) {
-        const statePath = FileStore.resolve("pond-keybinds.json")
-        if (!statePath)
-            return
-        const safePath = statePath.replace(/'/g, "''")
-        const b64 = Qt.btoa(JSON.stringify(kb))
-        const ps = `[IO.File]::WriteAllText('${safePath}',[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')),(New-Object Text.UTF8Encoding $false))`
-        if (keybindsSaveProc.running)
-            keybindsSaveProc.kill()
-        keybindsSaveProc.command = ["powershell.exe", "-NoProfile", "-Command", ps]
-        keybindsSaveProc.run()
+        pondData.write("pond-keybinds.json", JSON.stringify(kb))
     }
 
     function setKeybind(actionId: string, combo: string) {
@@ -127,7 +120,7 @@ Bar {
     property bool clockHour24: readSavedClockHour24()
 
     function readSavedClockHour24(): bool {
-        const raw = FileStore.read(FileStore.resolve("pond-clock.json"))
+        const raw = pondData.read("pond-clock.json")
         if (raw && raw.trim().length > 0) {
             try {
                 const parsed = JSON.parse(raw)
@@ -142,16 +135,7 @@ Bar {
         const next = !!enabled
         if (clockHour24 !== next) {
             clockHour24 = next
-            const statePath = FileStore.resolve("pond-clock.json")
-            if (statePath) {
-                const safePath = statePath.replace(/'/g, "''")
-                const b64 = Qt.btoa(JSON.stringify({ hour24: next }))
-                const ps = `[IO.File]::WriteAllText('${safePath}',[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')),(New-Object Text.UTF8Encoding $false))`
-                if (clockSaveProc.running)
-                    clockSaveProc.kill()
-                clockSaveProc.command = ["powershell.exe", "-NoProfile", "-Command", ps]
-                clockSaveProc.run()
-            }
+            pondData.write("pond-clock.json", JSON.stringify({ hour24: next }))
         }
         // Keep Clock essential component config in sync
         const clk = findCustomComponentByType("widget:PondClock")
@@ -170,7 +154,7 @@ Bar {
     property var pinnedApps: readPinnedAppsState().apps
 
     function readPinnedAppsState(): var {
-        const raw = FileStore.read(FileStore.resolve("pond-pinned-apps.json"))
+        const raw = pondData.read("pond-pinned-apps.json")
         if (raw && raw.trim().length > 0) {
             try {
                 const parsed = JSON.parse(raw)
@@ -187,20 +171,10 @@ Bar {
     }
 
     function savePinnedAppsState() {
-        const statePath = FileStore.resolve("pond-pinned-apps.json")
-        if (!statePath)
-            return
-        const safePath = statePath.replace(/'/g, "''")
-        const payload = JSON.stringify({
+        pondData.write("pond-pinned-apps.json", JSON.stringify({
             enabled: pinnedAppsEnabled,
             apps: pinnedApps
-        })
-        const b64 = Qt.btoa(unescape(encodeURIComponent(payload)))
-        const ps = `[IO.File]::WriteAllText('${safePath}',[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')),(New-Object Text.UTF8Encoding $false))`
-        if (pinnedAppsSaveProc.running)
-            pinnedAppsSaveProc.kill()
-        pinnedAppsSaveProc.command = ["powershell.exe", "-NoProfile", "-Command", ps]
-        pinnedAppsSaveProc.run()
+        }))
     }
 
     function setPinnedAppsEnabled(enabled: bool) {
@@ -262,7 +236,7 @@ Bar {
     }
 
     function _loadCatalog() {
-        const comp = Qt.createComponent(Qt.resolvedUrl("../widgets/PondCustomComponents/CustomCatalog.qml?rev=20261222_01"))
+        const comp = Qt.createComponent(Qt.resolvedUrl("../widgets/PondCustomComponents/CustomCatalog.qml?rev=20261224_02"))
         if (comp.status === Component.Ready)
             return comp.createObject(pondBar)
         return fallbackCatalog
@@ -391,8 +365,10 @@ Bar {
             const wName = customCatalog.nativeWidgetName(it.type)
             const info = _findEssentialWidgetInfo(wName)
             if (info && info.widget) {
-                const h = info.widget.height > 0.5 ? info.widget.height : info.widget.implicitHeight
-                if (!info.widget.visible || h <= 0.5)
+                if (("isEnabledOnBar" in info.widget) && !info.widget.isEnabledOnBar)
+                    return 0
+                const h = info.widget.implicitHeight > 0.5 ? info.widget.implicitHeight : info.widget.height
+                if (h <= 0.5)
                     return 0
                 return h
             }
@@ -450,7 +426,7 @@ Bar {
     function readCustomComponents(): var {
         let existingItems = []
         let alreadySeeded = false
-        const raw = FileStore.read(FileStore.resolve("pond-custom-components.json"))
+        const raw = pondData.read("pond-custom-components.json")
         if (raw && raw.trim().length > 0) {
             try {
                 const parsed = JSON.parse(raw)
@@ -519,17 +495,7 @@ Bar {
     }
 
     function saveCustomComponents() {
-        const statePath = FileStore.resolve("pond-custom-components.json")
-        if (!statePath)
-            return
-        const safePath = statePath.replace(/'/g, "''")
-        const payload = JSON.stringify({ essentialsSeeded: true, items: customComponents })
-        const b64 = Qt.btoa(unescape(encodeURIComponent(payload)))
-        const ps = `[IO.File]::WriteAllText('${safePath}',[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')),(New-Object Text.UTF8Encoding $false))`
-        if (customCompSaveProc.running)
-            customCompSaveProc.kill()
-        customCompSaveProc.command = ["powershell.exe", "-NoProfile", "-Command", ps]
-        customCompSaveProc.run()
+        pondData.write("pond-custom-components.json", JSON.stringify({ essentialsSeeded: true, items: customComponents }))
     }
 
     function addCustomComponent(type: string, cfg: var, slotName: string, insertIndex: int): string {
@@ -1034,14 +1000,15 @@ Bar {
                 y: targetY
                 width: pondBar.cardWidth
                 height: targetHeight
-                opacity: pondBar.customDragMovingId === modelData.id ? 0 : 1
-                visible: opacity > 0.001 && targetHeight > 0.5
+                // Never set visible: false on delegate (breaks child native widget implicitHeight/visible queries during drag/init)
+                opacity: (pondBar.customDragMovingId === modelData.id || targetHeight <= 0.5) ? 0 : 1
+                enabled: pondBar.customDragMovingId !== modelData.id && targetHeight > 0.5
 
                 Loader {
                     id: ccViewLoader
                     width: parent.width
                     Component.onCompleted: {
-                        setSource(Qt.resolvedUrl("../widgets/PondCustomComponents/CustomComponentView.qml?rev=20261222_04"), {
+                        setSource(Qt.resolvedUrl("../widgets/PondCustomComponents/CustomComponentView.qml?rev=20261224_02"), {
                             bar: pondBar,
                             style: barPondStyle,
                             telemetry: barCustomTelemetry,
@@ -1058,6 +1025,7 @@ Bar {
                             item.editRequested.connect(id => pondBar.requestEditCustomComponent(id))
                             item.removeRequested.connect(id => pondBar.removeCustomComponent(id))
                         }
+                        pondBar.scheduleCustomLayout()
                     }
                 }
 
@@ -1088,7 +1056,7 @@ Bar {
     property var customWidgetsList: []
 
     function readDisabledWidgets(): var {
-        const raw = FileStore.read(FileStore.resolve("pond-widgets.json"))
+        const raw = pondData.read("pond-widgets.json")
         if (raw && raw.trim().length > 0) {
             try {
                 const parsed = JSON.parse(raw)
@@ -1100,16 +1068,7 @@ Bar {
     }
 
     function saveDisabledWidgets() {
-        const statePath = FileStore.resolve("pond-widgets.json")
-        if (!statePath)
-            return
-        const safePath = statePath.replace(/'/g, "''")
-        const safeJson = JSON.stringify({ disabled: disabledWidgets }).replace(/'/g, "''")
-        const ps = `[IO.File]::WriteAllText('${safePath}','${safeJson}',(New-Object Text.UTF8Encoding $false))`
-        if (widgetSaveProc.running)
-            widgetSaveProc.kill()
-        widgetSaveProc.command = ["powershell.exe", "-NoProfile", "-Command", ps]
-        widgetSaveProc.run()
+        pondData.write("pond-widgets.json", JSON.stringify({ disabled: disabledWidgets }))
     }
 
     function formatWidgetTitle(rawName: string): string {
@@ -1330,7 +1289,7 @@ Bar {
     }
 
     function readWallpaperState() {
-        const raw = FileStore.read(FileStore.resolve("pond-wallpaper.json"))
+        const raw = pondData.read("pond-wallpaper.json")
         if (!raw || raw.trim().length === 0)
             return
         try {
@@ -1350,10 +1309,7 @@ Bar {
     }
 
     function saveWallpaperState() {
-        const statePath = FileStore.resolve("pond-wallpaper.json")
-        if (!statePath)
-            return
-        const payload = JSON.stringify({
+        pondData.write("pond-wallpaper.json", JSON.stringify({
             dynamicEnabled: wallpaperDynamicEnabled,
             intervalMinutes: wallpaperIntervalMinutes,
             previousWallpaper: wallpaperPreviousPath,
@@ -1362,14 +1318,7 @@ Bar {
             folders: wallpaperFolders,
             files: wallpaperFiles,
             items: wallpaperItems
-        })
-        const safePath = statePath.replace(/'/g, "''")
-        const safeJson = payload.replace(/'/g, "''")
-        const ps = `[IO.File]::WriteAllText('${safePath}','${safeJson}',(New-Object Text.UTF8Encoding $false))`
-        if (wallpaperSaveProc.running)
-            wallpaperSaveProc.kill()
-        wallpaperSaveProc.command = ["powershell.exe", "-NoProfile", "-Command", ps]
-        wallpaperSaveProc.run()
+        }))
     }
 
     function rebuildWallpaperItems(folderMap: var) {
@@ -1425,7 +1374,7 @@ Bar {
 
     function ensureWallpaperThumbs() {
         const script = wallpaperScriptPath()
-        const statePath = FileStore.resolve("pond-wallpaper.json")
+        const statePath = pondData.file("pond-wallpaper.json")
         if (!script)
             return
         if (wallpaperThumbsProc.running)
@@ -1600,15 +1549,7 @@ Bar {
         if (!["north", "hazel", "wisteria", "daylight", "unthemed"].includes(themeKey))
             return
         activePondTheme = themeKey
-        const statePath = FileStore.resolve("pond-theme.txt")
-        if (!statePath)
-            return
-        const safePath = statePath.replace(/'/g, "''")
-        const ps = `[IO.File]::WriteAllText('${safePath}','${themeKey}',(New-Object Text.UTF8Encoding $false))`
-        if (pondThemeSaveProc.running)
-            pondThemeSaveProc.kill()
-        pondThemeSaveProc.command = ["powershell.exe", "-NoProfile", "-Command", ps]
-        pondThemeSaveProc.run()
+        pondData.write("pond-theme.txt", themeKey)
     }
 
     Component.onCompleted: {
@@ -1805,7 +1746,7 @@ Bar {
         // Include dynamically placed custom sidebar components & native widgets
         for (let c = 0; c < customCompRepeater.count; c++) {
             const item = customCompRepeater.itemAt(c)
-            if (!item || !item.visible)
+            if (!item || !item.visible || item.opacity <= 0.001)
                 continue
             if (item.loadedWidget && "cardShapes" in item.loadedWidget) {
                 const multi = item.loadedWidget.cardShapes()
