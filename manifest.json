@@ -3,7 +3,7 @@
   "type": "config",
   "title": "LittlePond",
   "description": "A YASB 3.0 sidebar theme inspired by Pond (bflycomputer/pond-interface).",
-  "version": 2,
-  "released": "2026-12-20",
+  "version": 3,
+  "released": "2026-12-24",
   "homepage": "https://github.com/yuvynn/LittlePond"
 }

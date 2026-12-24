@@ -42,6 +42,16 @@ Item {
     readonly property real heightProgress: style.collapseHeight(collapseProgress)
     readonly property bool collapsed: collapseProgress >= 0.56
 
+    readonly property var essEntry: ("essentialConfigMap" in bar && bar.essentialConfigMap && ("PondControls" in bar.essentialConfigMap))
+        ? bar.essentialConfigMap.PondControls : null
+    readonly property var essCfg: essEntry ? essEntry.config : null
+    readonly property bool isEnabledOnBar: essEntry ? !!essEntry.present : true
+    readonly property bool wifiHoverCfg: (essCfg && ("wifiHoverEnabled" in essCfg)) ? !!essCfg.wifiHoverEnabled : true
+    readonly property bool soundHoverCfg: (essCfg && ("soundHoverEnabled" in essCfg)) ? !!essCfg.soundHoverEnabled : true
+    readonly property bool osdEnabledCfg: (essCfg && ("osdEnabled" in essCfg)) ? !!essCfg.osdEnabled : true
+    readonly property bool showInCompactCfg: (essCfg && ("showInCompact" in essCfg)) ? (essCfg.showInCompact !== false) : true
+    readonly property bool beingDragged: ("customDragMovingId" in bar) && bar.customDragMovingId === "ess_PondControls"
+
     property bool wifiHoverRetained: false
     property bool wifiButtonHovered: false
     property bool soundButtonHovered: false
@@ -55,8 +65,8 @@ Item {
     readonly property bool bluetoothOpen: bluetoothPopup ? bluetoothPopup.visible : false
     readonly property bool settingsOpen: settingsWindow !== null && settingsWindow.visible
 
-    readonly property bool wifiPresentationRequested: wifiHovered || wifiOpen
-    readonly property bool soundSliderRequested: !soundOpen && !wifiPresentationRequested
+    readonly property bool wifiPresentationRequested: isEnabledOnBar && ((wifiHoverCfg && wifiHovered) || wifiOpen)
+    readonly property bool soundSliderRequested: isEnabledOnBar && soundHoverCfg && !soundOpen && !wifiPresentationRequested
         && collapseProgress <= 0.001 && soundHovered
     readonly property string requestedReveal: wifiPresentationRequested ? "wifi"
         : soundSliderRequested ? "sound" : ""
@@ -299,7 +309,7 @@ Item {
             bar.activePopup = ""
         if (!settingsWindow) {
             const screen = pondControls.Screen
-            const comp = Qt.createComponent(Qt.resolvedUrl("SettingsWindow.qml?rev=20261217_06"))
+            const comp = Qt.createComponent(Qt.resolvedUrl("SettingsWindow.qml?rev=20261222_03"))
             if (comp.status !== Component.Ready) {
                 console.warn("SettingsWindow load error:", comp.errorString())
                 return null
@@ -363,6 +373,23 @@ Item {
         sw.openTrayOnly()
     }
 
+    function openCustomComponentEditor(instanceId: string) {
+        const sw = ensureSettingsWindow()
+        if (!sw || !("findCustomComponent" in pondControls.bar))
+            return
+        const inst = pondControls.bar.findCustomComponent(instanceId)
+        if (!inst) {
+            openSettingsPage("customize")
+            return
+        }
+        if (!sw.visible) {
+            const screen = pondControls.Screen
+            sw.area = Qt.rect(screen.virtualX, screen.virtualY, screen.width, screen.height)
+            sw.openOverlay()
+        }
+        sw.openCustomEditor(inst.type, inst.id, inst.config)
+    }
+
     function openSettingsPage(page: string) {
         const sw = ensureSettingsWindow()
         if (!sw)
@@ -384,11 +411,11 @@ Item {
             bar.toggleCollapse()
     }
 
-    readonly property real baseTargetHeight: style.lerp(expandedHeight, 168, heightProgress)
+    readonly property real baseTargetHeight: isEnabledOnBar ? style.lerp(expandedHeight, showInCompactCfg ? 168 : 0, heightProgress) : 0
     property bool osdOpen: false
-    property real osdHeight: osdOpen ? 38 : 0
+    property real osdHeight: (osdOpen && isEnabledOnBar && osdEnabledCfg) ? 38 : 0
     readonly property real osdGap: osdHeight > 0 ? 6 * (osdHeight / 38) : 0
-    readonly property real targetHeight: baseTargetHeight + osdHeight + osdGap
+    readonly property real targetHeight: isEnabledOnBar ? (baseTargetHeight + osdHeight + osdGap) : 0
 
     Behavior on expandedHeight {
         enabled: pondControls.collapseProgress <= 0.001
@@ -410,6 +437,8 @@ Item {
     property int lastKnownBrightness: -1
 
     function cardShapes(): var {
+        if (!isEnabledOnBar || beingDragged || height <= 0.5)
+            return []
         const out = []
         if (osdCard.visible && osdCard.height > 2) {
             const p0 = osdCard.mapToItem(pondControls.bar, 0, 0)
@@ -433,7 +462,7 @@ Item {
     }
 
     function showOsd(mode: string, level: real, muted: bool) {
-        if (!osdReady || collapsed || collapseProgress > 0.01)
+        if (!osdReady || !isEnabledOnBar || !osdEnabledCfg || collapsed || collapseProgress > 0.01)
             return
         if (mode === "volume" && (soundOpen || inlineSlider.hovered))
             return
@@ -637,6 +666,12 @@ Item {
             else if (actionId === "bluetooth")
                 pondControls.openBluetooth()
         }
+        function onSettingsPageRequested(page) {
+            pondControls.openSettingsPage(page)
+        }
+        function onCustomComponentEditRequested(instanceId) {
+            pondControls.openCustomComponentEditor(instanceId)
+        }
     }
 
     Connections {
@@ -692,7 +727,7 @@ Item {
         y: 0
         width: pondControls.cardWidth
         height: Math.round(pondControls.osdHeight)
-        visible: height > 2
+        visible: pondControls.isEnabledOnBar && !pondControls.beingDragged && height > 2
         opacity: Math.max(0, Math.min(1, pondControls.osdHeight / 38))
         style: pondControls.style
         collapseWidthProgress: pondControls.widthProgress
@@ -746,6 +781,9 @@ Item {
         y: Math.round(pondControls.osdHeight + pondControls.osdGap)
         width: pondControls.cardWidth
         height: Math.round(pondControls.baseTargetHeight)
+        visible: pondControls.isEnabledOnBar && pondControls.baseTargetHeight > 0.5
+        enabled: pondControls.isEnabledOnBar
+        opacity: pondControls.beingDragged ? 0 : (pondControls.showInCompactCfg ? 1 : (1 - pondControls.heightProgress))
         style: pondControls.style
         collapseWidthProgress: pondControls.widthProgress
         contentClipped: false

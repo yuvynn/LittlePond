@@ -207,7 +207,7 @@ Item {
                 text: pondWeather.tempDisplay
                 color: pondWeather.style.sidebarForeground
                 font.family: "Advent Pro"
-                font.weight: Normal
+                font.weight: Font.Normal
                 font.pixelSize: 31
                 font.letterSpacing: -1.0
             }

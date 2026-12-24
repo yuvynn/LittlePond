@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
 import QtQuick.Layouts
+import QtQuick.Shapes
 import Yasb
 import Yasb.Bar
 import Yasb.Common
@@ -47,6 +48,19 @@ Item {
     readonly property real widthProgress: style.collapseWidth(collapseProgress)
     readonly property real heightProgress: style.collapseHeight(collapseProgress)
     readonly property bool collapsed: collapseProgress >= 0.56
+
+    readonly property var essEntry: ("essentialConfigMap" in bar && bar.essentialConfigMap && ("PondMinimap" in bar.essentialConfigMap))
+        ? bar.essentialConfigMap.PondMinimap : null
+    readonly property var essCfg: essEntry ? essEntry.config : null
+    readonly property bool isEnabledOnBar: essEntry ? !!essEntry.present : true
+    readonly property int effectiveMinRows: (essCfg && ("minimumRows" in essCfg))
+        ? Math.max(2, Math.min(5, Math.round(Number(essCfg.minimumRows) || 3)))
+        : settings.minimumRows
+    readonly property bool effectiveGrouping: (essCfg && ("grouping" in essCfg))
+        ? !!essCfg.grouping
+        : settings.grouping
+    readonly property bool showInCompactCfg: (essCfg && ("showInCompact" in essCfg)) ? (essCfg.showInCompact !== false) : true
+    readonly property bool beingDragged: ("customDragMovingId" in bar) && bar.customDragMovingId === "ess_PondMinimap"
 
     readonly property int controlSize: 40
     readonly property int collapsedControlSize: 32
@@ -159,6 +173,172 @@ Item {
 
     LaunchpadApps {
         id: appLibrary
+    }
+
+    // --- Minimap Pinned Apps ---
+    readonly property bool pinnedAppsEnabled: (essCfg && ("pinnedAppsEnabled" in essCfg))
+        ? !!essCfg.pinnedAppsEnabled
+        : (("pinnedAppsEnabled" in bar) ? !!bar.pinnedAppsEnabled : true)
+    readonly property var rawPinnedApps: ("pinnedApps" in bar) ? (bar.pinnedApps || []) : []
+    property int pinnedScrollStart: 0
+
+    function _extractProcessFromArgs(args: string): string {
+        if (!args)
+            return ""
+        const m = args.match(/--processStart(?:=|\s+)"?([^\s"]+)"?/i)
+        return m && m[1] ? m[1].toLowerCase() : ""
+    }
+
+    readonly property var pinnedAppItems: {
+        if (!pinnedAppsEnabled || !rawPinnedApps || rawPinnedApps.length === 0)
+            return []
+        const libApps = appLibrary.apps || []
+        const libRev = appLibrary.iconRevision
+        const liveApps = allApps.apps || []
+        const _lrev = leopardRevision
+        const out = []
+
+        for (let i = 0; i < rawPinnedApps.length; i++) {
+            const entry = rawPinnedApps[i]
+            if (!entry || !entry.id)
+                continue
+            const idLow = String(entry.id).toLowerCase()
+            const nameLow = String(entry.name || "").toLowerCase()
+            const targetLow = String(entry.target || "").toLowerCase()
+            const argsStr = String(entry.arguments || "")
+
+            let libMatch = null
+            for (let j = 0; j < libApps.length; j++) {
+                const a = libApps[j]
+                if (!a) continue
+                if (a.id === entry.id || (a.id && a.id.toLowerCase() === idLow)) {
+                    libMatch = a
+                    break
+                }
+            }
+            if (!libMatch && nameLow !== "") {
+                for (let j = 0; j < libApps.length; j++) {
+                    const a = libApps[j]
+                    if (a && a.name && a.name.toLowerCase() === nameLow) {
+                        libMatch = a
+                        break
+                    }
+                }
+            }
+
+            const finalId = libMatch ? libMatch.id : entry.id
+            const finalName = (libMatch && libMatch.name) ? libMatch.name : (entry.name || entry.id)
+            const finalNameLow = finalName.toLowerCase()
+            const finalNameCompact = finalNameLow.replace(/\s+/g, "")
+            const resolvedTarget = ((libMatch && libMatch.target) ? libMatch.target : targetLow).toLowerCase()
+            const resolvedArgs = (libMatch && libMatch.arguments) ? libMatch.arguments : argsStr
+            const argExe = _extractProcessFromArgs(resolvedArgs)
+            let resolvedExe = argExe !== "" ? argExe : (resolvedTarget ? resolvedTarget.split(/[\\/]/).pop() : "")
+            if (resolvedExe === "update.exe")
+                resolvedExe = ""
+            const baseExe = resolvedExe.replace(/\.exe$/, "")
+
+            let iconUrl = ""
+            if (libMatch && libMatch.icon)
+                iconUrl = libMatch.icon.replace(/\/\d+$/, "/" + libRev)
+
+            const matchedWindows = []
+            for (let j = 0; j < liveApps.length; j++) {
+                const ta = liveApps[j]
+                if (!ta || !ta.windows || ta.windows.length === 0)
+                    continue
+                const taIdLow = (ta.id || "").toLowerCase()
+                let isMatch = false
+                if (taIdLow === idLow || taIdLow === ("aumid:" + idLow) || (resolvedTarget !== "" && taIdLow === ("path:" + resolvedTarget))) {
+                    isMatch = true
+                } else {
+                    for (let k = 0; k < ta.windows.length; k++) {
+                        const w = ta.windows[k]
+                        const procLow = (w.process || "").toLowerCase()
+                        const procBase = procLow.replace(/\.exe$/, "")
+                        if (resolvedExe !== "" && (procLow === resolvedExe || procBase === baseExe)) {
+                            isMatch = true
+                            break
+                        }
+                        if (finalNameLow !== "" && (procBase === finalNameLow || procBase.replace(/\s+/g, "") === finalNameCompact)) {
+                            isMatch = true
+                            break
+                        }
+                    }
+                }
+                if (isMatch) {
+                    if (!iconUrl && ta.icon)
+                        iconUrl = ta.icon.replace(/\/\d+$/, "/" + allApps.iconRevision)
+                    for (let k = 0; k < ta.windows.length; k++) {
+                        matchedWindows.push(ta.windows[k])
+                        if (!iconUrl && ta.windows[k].icon)
+                            iconUrl = ta.windows[k].icon.replace(/\/\d+$/, "/" + allApps.iconRevision)
+                    }
+                }
+            }
+
+            let targetWs = 0
+            let primaryHwnd = 0
+            if (matchedWindows.length > 0) {
+                const actWin = matchedWindows.find(w => w.active) ?? matchedWindows[0]
+                primaryHwnd = actWin.hwnd
+                if (leopardConnected) {
+                    for (let wsIdx = 0; wsIdx < 9; wsIdx++) {
+                        const hwList = leopardWorkspaceHwnds[wsIdx] || []
+                        if (hwList.indexOf(primaryHwnd) >= 0) {
+                            targetWs = wsIdx + 1
+                            break
+                        }
+                    }
+                }
+            }
+
+            out.push({
+                id: finalId,
+                name: finalName,
+                icon: iconUrl,
+                running: matchedWindows.length > 0,
+                windows: matchedWindows,
+                hwnd: primaryHwnd,
+                workspaceNumber: targetWs,
+                active: matchedWindows.some(w => w.active && !w.minimized)
+            })
+        }
+        return out
+    }
+
+    readonly property bool showPinnedRow: pinnedAppsEnabled && pinnedAppItems.length > 0
+
+    onPinnedAppItemsChanged: {
+        const maxStart = Math.max(0, pinnedAppItems.length - 3)
+        if (pinnedScrollStart > maxStart)
+            pinnedScrollStart = maxStart
+    }
+
+    function openPinnedAppsSettings() {
+        if ("requestSettingsPage" in bar)
+            bar.requestSettingsPage("pinnedApps")
+    }
+
+    function activatePinnedApp(itemData: var) {
+        if (!itemData)
+            return
+        if (!itemData.running || !itemData.windows || itemData.windows.length === 0) {
+            appLibrary.launch(itemData.id)
+            return
+        }
+        if (leopardConnected && itemData.workspaceNumber > 0 && itemData.workspaceNumber !== leopardActiveWorkspace) {
+            pendingActivateHwnd = itemData.hwnd
+            switchWorkspace(itemData.workspaceNumber)
+            activateDelayTimer.restart()
+            return
+        }
+        if (itemData.windows.length === 1) {
+            allApps.activate(itemData.windows[0].hwnd)
+            return
+        }
+        const idx = itemData.windows.findIndex(w => w.active)
+        allApps.activate(itemData.windows[(idx + 1) % itemData.windows.length].hwnd)
     }
 
     // --- LeopardWM Live State Integration ---
@@ -400,7 +580,7 @@ Item {
             "workspace,focused_window,layout,workspace_state"
         ]
         format: "jsonLines"
-        active: minimap.visible && minimap.settings.useLeopardWM && minimap.leopardAvailable
+        active: minimap.visible && minimap.isEnabledOnBar && minimap.settings.useLeopardWM && minimap.leopardAvailable
         interval: 3000
         onReceived: value => minimap.handleLeopardEvent(value)
         onFailed: {
@@ -598,7 +778,7 @@ Item {
         const others = []
         for (const app of appSource.apps) {
             const target = app.pinned ? pinned : others
-            if (minimap.settings.grouping || app.windows.length === 0) {
+            if (minimap.effectiveGrouping || app.windows.length === 0) {
                 const win = app.windows.find(w => w.active) ?? app.windows[0] ?? null
                 target.push({
                     key: app.id,
@@ -675,7 +855,7 @@ Item {
                 })
             }
 
-            const visibleCount = Math.min(9, Math.max(minimap.settings.minimumRows, highestUsed))
+            const visibleCount = Math.min(9, Math.max(minimap.effectiveMinRows, highestUsed))
             return wsItems.slice(0, visibleCount)
         }
 
@@ -781,7 +961,7 @@ Item {
                         isPlaceholderRow: false
                     })
                 }
-                const visibleCount = Math.min(9, Math.max(Math.max(3, minimap.settings.minimumRows), highestUsed))
+                const visibleCount = Math.min(9, Math.max(Math.max(2, minimap.effectiveMinRows), highestUsed))
                 sections.push({
                     index: mIdx,
                     title: `Display ${mIdx + 1}`,
@@ -832,7 +1012,7 @@ Item {
                     isPlaceholderRow: false
                 })
             }
-            while (rows.length < 3) {
+            while (rows.length < Math.max(2, minimap.effectiveMinRows)) {
                 rows.push({
                     number: rows.length + 1,
                     name: `Desktop ${rows.length + 1}`,
@@ -854,10 +1034,12 @@ Item {
     }
 
     readonly property real expandedNaturalHeight: {
+        const pinnedExtra = showPinnedRow ? (rowGap + 1 + rowGap + controlSize) : 0
         if (!isMultiMonitor) {
             return contentPadding * 2
                 + spatialRows.length * controlSize
                 + Math.max(0, spatialRows.length - 1) * rowGap
+                + pinnedExtra
         }
         let h = contentPadding * 2
         const secs = displaySections
@@ -869,19 +1051,21 @@ Item {
                 h += 6 + secs[i].rows.length * controlSize + Math.max(0, secs[i].rows.length - 1) * rowGap
             }
         }
-        return h
+        return h + pinnedExtra
     }
 
     readonly property real collapsedNaturalHeight: {
         const count = spatialRows.length
-        if (count <= 0)
-            return 48
-        return Math.max(48, 8 + count * 40 + (count - 1) * 6)
+        const base = count <= 0 ? 48 : Math.max(48, 8 + count * 40 + (count - 1) * 6)
+        if (!showPinnedRow)
+            return base
+        return base + 6 + 1 + 6 + pinnedAppItems.length * 36 + Math.max(0, pinnedAppItems.length - 1) * 4
     }
 
     readonly property real maxAvailableHeight: ("availableMinimapHeight" in bar) ? bar.availableMinimapHeight : 480
-    readonly property real naturalHeight: style.lerp(expandedNaturalHeight, collapsedNaturalHeight, heightProgress)
-    readonly property real targetHeight: Math.min(maxAvailableHeight, naturalHeight)
+    readonly property real effectiveCollapsedHeight: showInCompactCfg ? collapsedNaturalHeight : 0
+    readonly property real naturalHeight: style.lerp(expandedNaturalHeight, effectiveCollapsedHeight, heightProgress)
+    readonly property real targetHeight: isEnabledOnBar ? Math.min(maxAvailableHeight, naturalHeight) : 0
 
     function activateItem(itemData: var) {
         if (!itemData)
@@ -927,6 +1111,9 @@ Item {
     implicitHeight: targetHeight
     width: implicitWidth
     height: targetHeight
+    visible: isEnabledOnBar && targetHeight > 0.5
+    enabled: isEnabledOnBar
+    opacity: beingDragged ? 0 : (showInCompactCfg ? 1 : (1 - heightProgress))
 
     Component.onDestruction: launcherPopup.hide()
 
@@ -1508,6 +1695,207 @@ Item {
                         }
                     }
                 }
+
+                // Pinned apps divider + circular quick-access dock row
+                Item {
+                    id: expandedPinnedSection
+
+                    readonly property int slotCount: Math.max(minimap.pinnedAppItems.length, (pinnedRowHover.hovered && minimap.pinnedAppItems.length < 3) ? minimap.pinnedAppItems.length + 1 : minimap.pinnedAppItems.length)
+                    readonly property int maxScrollStart: Math.max(0, minimap.pinnedAppItems.length - 3)
+                    readonly property int currentScroll: Math.min(maxScrollStart, minimap.pinnedScrollStart)
+
+                    visible: minimap.showPinnedRow
+                    width: expandedColumn.width
+                    height: 1 + minimap.rowGap + minimap.controlSize
+
+                    HoverHandler {
+                        id: pinnedRowHover
+                    }
+
+                    // Right-click empty area of pinned row opens Pinned apps settings
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.RightButton
+                        onClicked: minimap.openPinnedAppsSettings()
+                    }
+
+                    // Horizontal wheel scroll when > 3 pinned apps
+                    WheelHandler {
+                        target: null
+                        enabled: expandedPinnedSection.maxScrollStart > 0
+                        acceptedDevices: PointerDevice.AllDevices
+                        grabPermissions: PointerHandler.CanTakeOverFromAnything
+                        onWheel: event => {
+                            event.accepted = true
+                            const maxStart = expandedPinnedSection.maxScrollStart
+                            const dy = event.angleDelta.y !== 0 ? event.angleDelta.y : event.pixelDelta.y
+                            const dx = event.angleDelta.x !== 0 ? event.angleDelta.x : event.pixelDelta.x
+                            const delta = dx !== 0 ? dx : dy
+                            if (delta < 0)
+                                minimap.pinnedScrollStart = Math.min(maxStart, expandedPinnedSection.currentScroll + 1)
+                            else if (delta > 0)
+                                minimap.pinnedScrollStart = Math.max(0, expandedPinnedSection.currentScroll - 1)
+                        }
+                    }
+
+                    Rectangle {
+                        x: minimap.contentPadding
+                        y: 0
+                        width: Math.max(0, parent.width - minimap.contentPadding * 2)
+                        height: 1
+                        color: minimap.style.sidebarDivider
+                    }
+
+                    Item {
+                        x: minimap.contentPadding
+                        y: 1 + minimap.rowGap
+                        width: 3 * minimap.controlSize + 2 * minimap.controlGap
+                        height: minimap.controlSize
+                        clip: true
+
+                        Item {
+                            x: -expandedPinnedSection.currentScroll * minimap.controlPitch
+                            width: Math.max(parent.width, expandedPinnedSection.slotCount * minimap.controlPitch - minimap.controlGap)
+                            height: parent.height
+
+                            Behavior on x {
+                                NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+                            }
+
+                            Repeater {
+                                model: minimap.pinnedAppItems
+
+                                delegate: Item {
+                                    id: pinnedSlot
+
+                                    required property var modelData
+                                    required property int index
+
+                                    x: index * minimap.controlPitch
+                                    width: minimap.controlSize
+                                    height: minimap.controlSize
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: width / 2
+                                        antialiasing: true
+                                        color: pinnedSlotMouse.containsMouse ? minimap.style.workspaceHover : "transparent"
+
+                                        Behavior on color {
+                                            ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                        }
+                                    }
+
+                                    Image {
+                                        anchors.centerIn: parent
+                                        width: 20
+                                        height: 20
+                                        source: pinnedSlot.modelData.icon || ""
+                                        sourceSize: Qt.size(40, 40)
+                                        fillMode: Image.PreserveAspectFit
+                                        asynchronous: true
+                                        smooth: true
+                                    }
+
+                                    ToolTip.visible: pinnedSlotMouse.containsMouse && (pinnedSlot.modelData.name || "") !== ""
+                                    ToolTip.delay: 450
+                                    ToolTip.text: pinnedSlot.modelData.name || ""
+
+                                    MouseArea {
+                                        id: pinnedSlotMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                                        onClicked: mouse => {
+                                            if (mouse.button === Qt.LeftButton)
+                                                minimap.activatePinnedApp(pinnedSlot.modelData)
+                                            else if (mouse.button === Qt.MiddleButton)
+                                                appLibrary.launch(pinnedSlot.modelData.id)
+                                            else if (mouse.button === Qt.RightButton)
+                                                minimap.openPinnedAppsSettings()
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Dashed pin configuration slot revealed on hover when < 3 pinned apps
+                            Item {
+                                readonly property bool pinBtnVisible: pinnedRowHover.hovered && minimap.pinnedAppItems.length < 3
+                                x: minimap.pinnedAppItems.length * minimap.controlPitch
+                                width: minimap.controlSize
+                                height: minimap.controlSize
+                                opacity: pinBtnVisible ? 1 : 0
+                                scale: pinBtnVisible ? 1 : 0.7
+                                visible: opacity > 0.001
+
+                                Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: width / 2
+                                    color: addPinMouse.containsMouse ? minimap.style.workspaceHover : "transparent"
+                                    antialiasing: true
+                                }
+
+                                Shape {
+                                    anchors.fill: parent
+                                    visible: !addPinMouse.containsMouse
+                                    preferredRendererType: Shape.CurveRenderer
+
+                                    ShapePath {
+                                        strokeWidth: 1.2
+                                        strokeColor: minimap.style.workspaceOutline
+                                        strokeStyle: ShapePath.DashLine
+                                        dashPattern: [3, 3]
+                                        fillColor: "transparent"
+
+                                        PathAngleArc {
+                                            centerX: minimap.controlSize / 2
+                                            centerY: minimap.controlSize / 2
+                                            radiusX: minimap.controlSize / 2 - 1
+                                            radiusY: minimap.controlSize / 2 - 1
+                                            startAngle: 0
+                                            sweepAngle: 360
+                                        }
+                                    }
+                                }
+
+                                Image {
+                                    id: addPinGlyph
+                                    anchors.centerIn: parent
+                                    width: 18
+                                    height: 18
+                                    source: Qt.resolvedUrl("../PondShared/assets/navigation/pin.svg")
+                                    sourceSize: Qt.size(36, 36)
+                                    visible: false
+                                }
+
+                                MultiEffect {
+                                    anchors.fill: addPinGlyph
+                                    source: addPinGlyph
+                                    colorization: 1.0
+                                    colorizationColor: minimap.style.text
+                                    opacity: addPinMouse.containsMouse ? 0.85 : 0.45
+                                }
+
+                                ToolTip.visible: addPinMouse.containsMouse
+                                ToolTip.delay: 450
+                                ToolTip.text: "Configure pinned apps"
+
+                                MouseArea {
+                                    id: addPinMouse
+                                    anchors.fill: parent
+                                    enabled: minimap.pinnedAppItems.length < 3
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: minimap.openPinnedAppsSettings()
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1732,6 +2120,81 @@ Item {
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: minimap.activateItem(cWin.modelData)
                                         }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Compact mode vertical pinned apps list below workspaces
+                Column {
+                    visible: minimap.showPinnedRow
+                    width: collapsedColumn.width
+                    spacing: 6
+
+                    Rectangle {
+                        x: 10
+                        width: parent.width - 20
+                        height: 1
+                        color: minimap.style.sidebarDivider
+                    }
+
+                    Column {
+                        width: parent.width
+                        spacing: 4
+
+                        Repeater {
+                            model: minimap.showPinnedRow ? minimap.pinnedAppItems : []
+
+                            delegate: Item {
+                                id: cPinnedItem
+
+                                required property var modelData
+                                width: collapsedColumn.width
+                                height: 36
+
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 32
+                                    height: 32
+                                    radius: 16
+                                    antialiasing: true
+                                    color: cPinnedMouse.containsMouse ? minimap.style.workspaceHover : "transparent"
+
+                                    Behavior on color {
+                                        ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                    }
+                                }
+
+                                Image {
+                                    anchors.centerIn: parent
+                                    width: 18
+                                    height: 18
+                                    source: cPinnedItem.modelData.icon || ""
+                                    sourceSize: Qt.size(36, 36)
+                                    fillMode: Image.PreserveAspectFit
+                                    asynchronous: true
+                                    smooth: true
+                                }
+
+                                ToolTip.visible: cPinnedMouse.containsMouse && (cPinnedItem.modelData.name || "") !== ""
+                                ToolTip.delay: 450
+                                ToolTip.text: cPinnedItem.modelData.name || ""
+
+                                MouseArea {
+                                    id: cPinnedMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                                    onClicked: mouse => {
+                                        if (mouse.button === Qt.LeftButton)
+                                            minimap.activatePinnedApp(cPinnedItem.modelData)
+                                        else if (mouse.button === Qt.MiddleButton)
+                                            appLibrary.launch(cPinnedItem.modelData.id)
+                                        else if (mouse.button === Qt.RightButton)
+                                            minimap.openPinnedAppsSettings()
                                     }
                                 }
                             }

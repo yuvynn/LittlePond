@@ -31,7 +31,17 @@ Item {
     readonly property real widthProgress: style.collapseWidth(collapseProgress)
     readonly property real heightProgress: style.collapseHeight(collapseProgress)
 
+    readonly property var essEntry: ("essentialConfigMap" in bar && bar.essentialConfigMap && ("PondMedia" in bar.essentialConfigMap))
+        ? bar.essentialConfigMap.PondMedia : null
+    readonly property var essCfg: essEntry ? essEntry.config : null
+    readonly property bool isEnabledOnBar: essEntry ? !!essEntry.present : true
+    readonly property bool cfgHideEmpty: (essCfg && ("hideEmpty" in essCfg)) ? !!essCfg.hideEmpty : settings.hideEmpty
+    readonly property bool showInCompactCfg: (essCfg && ("showInCompact" in essCfg)) ? (essCfg.showInCompact !== false) : true
+    readonly property bool inEditMode: ("sidebarEditMode" in bar) ? !!bar.sidebarEditMode : false
+    readonly property bool beingDragged: ("customDragMovingId" in bar) && bar.customDragMovingId === "ess_PondMedia"
+
     readonly property bool hasPlayer: player.available
+        && (player.playing || (player.title || "").trim() !== "" || (player.artist || "").trim() !== "")
     readonly property var mediaApp: audio.apps.find(entry => (player.appId !== "" && entry.appId === player.appId)
         || (player.process !== "" && entry.process.toLowerCase() === player.process.toLowerCase())) ?? null
     readonly property string appIcon: resolveAppIcon()
@@ -72,11 +82,12 @@ Item {
         }
         return ""
     }
-    readonly property bool shown: !settings.hideEmpty || hasPlayer
+    readonly property bool isAutoIdleEdit: isEnabledOnBar && inEditMode && !hasPlayer && cfgHideEmpty
+    readonly property bool shown: isEnabledOnBar && (!cfgHideEmpty || hasPlayer || inEditMode)
     readonly property bool revealed: hasPlayer && mediaHover.hovered
 
-    property real expandedTargetHeight: shown ? (revealed ? 92 : 64) : 0
-    property real collapsedTargetHeight: shown ? (revealed ? 116 : 48) : 0
+    property real expandedTargetHeight: shown ? (isAutoIdleEdit ? 48 : (revealed ? 92 : 64)) : 0
+    property real collapsedTargetHeight: shown ? (showInCompactCfg ? (isAutoIdleEdit ? 48 : (revealed ? 116 : 48)) : 0) : 0
 
     Behavior on expandedTargetHeight {
         enabled: pondMedia.collapseProgress === 0
@@ -94,11 +105,14 @@ Item {
         ? (player.artist || "")
         : ""
 
+    readonly property real liveHeight: shown ? style.lerp(expandedTargetHeight, collapsedTargetHeight, heightProgress) : 0
     implicitWidth: cardWidth
-    implicitHeight: shown ? style.lerp(expandedTargetHeight, collapsedTargetHeight, heightProgress) : 0
+    implicitHeight: liveHeight
     width: implicitWidth
-    height: implicitHeight
-    visible: height > 0
+    height: liveHeight
+    visible: isEnabledOnBar && height > 0.5
+    enabled: isEnabledOnBar
+    opacity: beingDragged ? 0 : (showInCompactCfg ? 1 : (1 - heightProgress))
 
     NowPlaying {
         id: player
@@ -143,9 +157,24 @@ Item {
         animateClassicColor: true
         collapseWidthProgress: pondMedia.widthProgress
 
+        // Subtle label shown only during Edit Mode when Media is idle & hidden
+        Text {
+            visible: pondMedia.isAutoIdleEdit
+            anchors.centerIn: parent
+            width: Math.max(0, parent.width - 16)
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            text: pondMedia.widthProgress >= 0.5 ? "Med" : "Media (auto)"
+            color: pondMedia.style.sidebarForeground
+            opacity: 0.65
+            font.family: pondMedia.style.bodyFontFamily
+            font.pixelSize: 11
+        }
+
         // Album cover (scales smoothly 40 -> 32 between expanded & collapsed)
         Item {
             id: artwork
+            visible: !pondMedia.isAutoIdleEdit
 
             readonly property real artSize: pondMedia.style.lerp(40, 32, pondMedia.widthProgress)
 
@@ -263,6 +292,7 @@ Item {
         // Metadata clipped neatly as card narrows, with marquee scroll + pause when text overflows
         Item {
             id: metaBox
+            visible: !pondMedia.isAutoIdleEdit
             x: artwork.x + artwork.width + pondMedia.style.spaceSm
             y: artwork.y
             width: Math.max(0, card.width - x - pondMedia.style.cardPadding)

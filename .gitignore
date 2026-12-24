@@ -9,7 +9,9 @@ yasb.log.*
 
 # Runtime & user-specific state files
 pond-clock.json
+pond-custom-components.json
 pond-keybinds.json
+pond-pinned-apps.json
 pond-settings-hotkey.txt
 pond-sysinfo.json
 pond-theme.txt

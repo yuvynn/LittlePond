@@ -143,13 +143,10 @@ BackdropPopup {
             if (!primarySsid || !popup.pendingSsid || primarySsid === popup.pendingSsid || popup.pendingSsid === "Hidden network")
                 return true
         }
-        const nets = popup.wifi.networks
-        if (nets) {
-            for (let i = 0; i < nets.length; i++) {
-                const n = nets[i]
-                if (n && n.connected && (!popup.pendingSsid || popup.pendingSsid === "Hidden network" || n.ssid === popup.pendingSsid))
-                    return true
-            }
+        for (let i = 0; i < networkModelTracker.count; i++) {
+            const n = networkModelTracker.itemAt(i)
+            if (n && n.connected && (!popup.pendingSsid || popup.pendingSsid === "Hidden network" || n.ssid === popup.pendingSsid))
+                return true
         }
         return false
     }
@@ -223,6 +220,25 @@ BackdropPopup {
         opacity: popup.reveal
         scale: stack.scale
         transformOrigin: Item.BottomLeft
+    }
+
+    Repeater {
+        id: networkModelTracker
+
+        model: popup.visible ? popup.wifi.networks : null
+        delegate: Item {
+            required property string ssid
+            required property bool hidden
+            required property int quality
+            required property bool secured
+            required property bool connected
+            required property bool known
+            required property bool autoConnect
+
+            visible: false
+            width: 0
+            height: 0
+        }
     }
 
     CardStack {
@@ -641,11 +657,11 @@ BackdropPopup {
 
             readonly property string ssidName: String(selection?.ssid || popup.connections.primary.ssid || "")
             readonly property var liveNetwork: {
-                const nets = popup.wifi.networks
-                if (nets && ssidName !== "") {
-                    for (let i = 0; i < nets.length; i++) {
-                        if (nets[i] && nets[i].ssid === ssidName)
-                            return nets[i]
+                if (ssidName !== "") {
+                    for (let i = 0; i < networkModelTracker.count; i++) {
+                        const n = networkModelTracker.itemAt(i)
+                        if (n && n.ssid === ssidName)
+                            return n
                     }
                 }
                 return null

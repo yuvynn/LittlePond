@@ -8,6 +8,7 @@ import QtQuick.Shapes
 import Yasb
 import Yasb.Themes
 import "../PondShared"
+import "../PondCustomComponents"
 
 // Full-screen PondOS Settings & Power Session Overlay.
 // Includes: Top System Tray, 2x2 Category Grid (Appearance, Bluetooth, System, Information),
@@ -35,7 +36,92 @@ Window {
     onRecordingHotkeyChanged: if (recordingChangeCallback) recordingChangeCallback(recordingHotkey)
 
     property bool opened: false
-    property string activePage: "" // "", "appearance", "wallpaper", "system", "keybinds", "widgets", "information", "updates"
+    property string activePage: "" // "", "appearance", "wallpaper", "system", "keybinds", "pinnedApps", "customize", "customizeEdit", "information", "updates"
+    readonly property bool inCustomizeMode: opened && (activePage === "customize" || activePage === "customizeEdit") && !trayOnlyMode
+    readonly property bool barIsLeft: !barController || !("edge" in barController) || barController.edge !== "right"
+    readonly property real barStripWidth: {
+        if (barWindow && barWindow.width > 0)
+            return barWindow.width + 8
+        return barController && ("cardWidth" in barController) ? (barController.cardWidth + 12) : 172
+    }
+
+    property string editingCustomType: "chronograph"
+    property string editingInstanceId: ""
+    property var editingCustomConfig: ({})
+
+    property bool dragCardActive: false
+    property string dragMovingInstanceId: ""
+    property string dragCardType: ""
+    property var dragCardConfig: ({})
+    property real dragCardX: 0
+    property real dragCardY: 0
+    property real dragCardW: 156
+    property real dragCardH: 156
+
+    onInCustomizeModeChanged: {
+        if (barController && "sidebarEditMode" in barController)
+            barController.sidebarEditMode = inCustomizeMode
+        if (!inCustomizeMode)
+            cancelCustomDrag()
+    }
+
+    function openCustomEditor(type: string, instanceId: string, cfg: var) {
+        editingCustomType = type || "chronograph"
+        editingInstanceId = instanceId || ""
+        editingCustomConfig = customCatalog.cloneConfig(editingCustomType, cfg)
+        activePage = "customizeEdit"
+    }
+
+    function updateEditingConfigKey(key: string, val: var) {
+        const next = Object.assign({}, editingCustomConfig)
+        next[key] = val
+        editingCustomConfig = next
+        if (editingInstanceId !== "" && barController && "updateCustomComponent" in barController)
+            barController.updateCustomComponent(editingInstanceId, next)
+    }
+
+    function startCustomDrag(type: string, cfg: var, winX: real, winY: real, movingId: string) {
+        const tpl = customCatalog.getTemplate(type)
+        dragMovingInstanceId = movingId || ""
+        dragCardType = type
+        dragCardConfig = customCatalog.cloneConfig(type, cfg)
+        dragCardW = 156
+        dragCardH = tpl ? tpl.expandedHeight : 96
+        dragCardX = winX
+        dragCardY = winY
+        dragCardActive = true
+        if (barController && "updateCustomDragPosition" in barController)
+            barController.updateCustomDragPosition(win.x + winX, win.y + winY, dragCardType, dragCardConfig, dragMovingInstanceId)
+    }
+
+    function moveCustomDrag(winX: real, winY: real) {
+        if (!dragCardActive)
+            return
+        dragCardX = winX
+        dragCardY = winY
+        if (barController && "updateCustomDragPosition" in barController)
+            barController.updateCustomDragPosition(win.x + winX, win.y + winY, dragCardType, dragCardConfig, dragMovingInstanceId)
+    }
+
+    function finishCustomDrag() {
+        if (!dragCardActive)
+            return
+        dragCardActive = false
+        dragMovingInstanceId = ""
+        if (barController && "commitCustomDrag" in barController) {
+            const committedId = barController.commitCustomDrag()
+            if (committedId && activePage === "customizeEdit" && editingInstanceId === "")
+                editingInstanceId = committedId
+        }
+    }
+
+    function cancelCustomDrag() {
+        if (dragCardActive)
+            dragCardActive = false
+        dragMovingInstanceId = ""
+        if (barController && "endCustomDrag" in barController)
+            barController.endCustomDrag()
+    }
     property int revealStep: -1
     property string pendingPowerAction: ""
     property bool infoProbedThisSession: false
@@ -160,8 +246,6 @@ Window {
             recordingActionId = ""
             keybindsSubPopupOpen = false
         }
-        if (activePage === "widgets" && win.barController && "refreshCustomWidgets" in win.barController)
-            win.barController.refreshCustomWidgets()
         win.update()
     }
 
@@ -177,6 +261,48 @@ Window {
     DoNotDisturb { id: dndFallback }
     BatteryMonitor { id: batMonitor; updateInterval: 5000 }
     AvailableUpdates { id: availableUpdates }
+    LaunchpadApps { id: settingsAppLibrary }
+    CustomTelemetry { id: settingsCustomTelemetry; fastSweep: win.inCustomizeMode }
+    CustomCatalog { id: fallbackCatalog }
+    readonly property var customCatalog: _loadCatalog()
+
+    function _loadCatalog() {
+        const comp = Qt.createComponent(Qt.resolvedUrl("../PondCustomComponents/CustomCatalog.qml?rev=20261222_01"))
+        if (comp.status === Component.Ready)
+            return comp.createObject(win)
+        return fallbackCatalog
+    }
+
+    component LivePreviewView: Loader {
+        id: lpv
+        required property PondStyle style
+        required property var telemetry
+        required property string componentType
+        property var config: ({})
+        property bool previewMode: true
+        Component.onCompleted: {
+            setSource(Qt.resolvedUrl("../PondCustomComponents/CustomComponentView.qml?rev=20261222_02"), {
+                style: lpv.style,
+                telemetry: lpv.telemetry,
+                componentType: lpv.componentType,
+                config: lpv.config || ({}),
+                previewMode: lpv.previewMode
+            })
+        }
+        onLoaded: {
+            if (item) {
+                item.width = lpv.width
+                item.height = lpv.height
+            }
+        }
+        onWidthChanged: if (item) item.width = width
+        onHeightChanged: if (item) item.height = height
+        Binding { target: lpv.item; property: "style"; value: lpv.style; when: lpv.item !== null }
+        Binding { target: lpv.item; property: "telemetry"; value: lpv.telemetry; when: lpv.item !== null }
+        Binding { target: lpv.item; property: "componentType"; value: lpv.componentType; when: lpv.item !== null }
+        Binding { target: lpv.item; property: "config"; value: lpv.config; when: lpv.item !== null }
+        Binding { target: lpv.item; property: "previewMode"; value: lpv.previewMode; when: lpv.item !== null }
+    }
 
     readonly property string updatesCheckedLabel: {
         const at = availableUpdates.checked
@@ -221,13 +347,124 @@ Window {
         }
     }
 
-    // Fullscreen dark dim overlay (no fullscreen blur, matching PondOS settings/Window.qml)
+    // Fullscreen dark dim overlay (leaves sidebar clear & sharp in Customize mode)
     Rectangle {
         id: dimBg
-        anchors.fill: parent
-        color: "#101010"
-        opacity: win.opened && !win.trayOnlyMode ? win.style.overlayOpacity : 0
+        x: (win.inCustomizeMode && win.barIsLeft) ? win.barStripWidth : 0
+        y: 0
+        width: win.inCustomizeMode ? Math.max(0, parent.width - win.barStripWidth) : parent.width
+        height: parent.height
+        color: "#090A0C"
+        opacity: win.opened && !win.trayOnlyMode
+            ? (win.inCustomizeMode ? 0.48 : win.style.overlayOpacity)
+            : 0
         Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    }
+
+    // PondOS architectural grid guides: sidebar card blueprint grid + modal tangent lines
+    readonly property var sidebarGuideShapes: {
+        if (!win.inCustomizeMode || !win.barController || !("cardBounds" in win.barController))
+            return []
+        const _t = win.barController.customShiftTick
+        const _p = win.barController.collapseProgress
+        const _cc = win.barController.customComponents
+        return win.barController.cardBounds()
+    }
+
+    Item {
+        id: customizeGrid
+        anchors.fill: parent
+        z: 1
+        visible: win.inCustomizeMode
+        opacity: win.inCustomizeMode ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+        readonly property real sbX: win.barWindow ? (win.barWindow.x - win.x) : 4
+        readonly property real sbY: win.barWindow ? (win.barWindow.y - win.y) : 4
+        readonly property real sbW: (win.barController && "cardWidth" in win.barController) ? win.barController.cardWidth : 156
+        readonly property real stripX: win.barIsLeft ? 0 : (parent.width - win.barStripWidth)
+
+        // Sidebar left & right vertical blueprint lines (full screen height, tangent to card edges)
+        Rectangle {
+            x: Math.round(customizeGrid.sbX)
+            y: 0
+            width: 1
+            height: parent.height
+            color: Qt.rgba(1, 1, 1, 0.20)
+        }
+        Rectangle {
+            x: Math.round(customizeGrid.sbX + customizeGrid.sbW - 1)
+            y: 0
+            width: 1
+            height: parent.height
+            color: Qt.rgba(1, 1, 1, 0.20)
+        }
+
+        // Per-card top & bottom horizontal blueprint lines across the sidebar strip
+        Repeater {
+            model: win.sidebarGuideShapes
+
+            delegate: Item {
+                required property var modelData
+                x: customizeGrid.stripX
+                y: Math.round(customizeGrid.sbY + modelData.y)
+                width: win.barStripWidth
+                height: Math.round(modelData.height)
+
+                Rectangle {
+                    x: 0
+                    y: 0
+                    width: parent.width
+                    height: 1
+                    color: Qt.rgba(1, 1, 1, 0.20)
+                }
+                Rectangle {
+                    x: 0
+                    y: Math.max(0, parent.height - 1)
+                    width: parent.width
+                    height: 1
+                    color: Qt.rgba(1, 1, 1, 0.20)
+                }
+            }
+        }
+
+        // Modal tangent hairlines on the dimmed canvas
+        Rectangle {
+            visible: modalBlurTarget.width > 0
+            x: win.barIsLeft ? win.barStripWidth : 0
+            y: modalBlurTarget.y
+            width: parent.width - win.barStripWidth
+            height: 1
+            color: Qt.rgba(1, 1, 1, 0.20)
+            Behavior on y { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        }
+        Rectangle {
+            visible: modalBlurTarget.width > 0
+            x: win.barIsLeft ? win.barStripWidth : 0
+            y: modalBlurTarget.y + modalBlurTarget.height - 1
+            width: parent.width - win.barStripWidth
+            height: 1
+            color: Qt.rgba(1, 1, 1, 0.20)
+            Behavior on y { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        }
+        Rectangle {
+            visible: modalBlurTarget.width > 0
+            x: modalBlurTarget.x
+            y: 0
+            width: 1
+            height: parent.height
+            color: Qt.rgba(1, 1, 1, 0.20)
+            Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        }
+        Rectangle {
+            visible: modalBlurTarget.width > 0
+            x: modalBlurTarget.x + modalBlurTarget.width - 1
+            y: 0
+            width: 1
+            height: parent.height
+            color: Qt.rgba(1, 1, 1, 0.20)
+            Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        }
     }
 
     MouseArea {
@@ -235,10 +472,184 @@ Window {
         enabled: win.opened
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         onClicked: {
-            if (win.modalOpen)
+            if (win.dragCardActive) {
+                win.finishCustomDrag()
+                return
+            }
+            if (win.activePage === "customizeEdit")
+                win.activePage = "customize"
+            else if (win.modalOpen)
                 win.activePage = ""
             else
                 win.dismissOverlay("")
+        }
+    }
+
+    // Interactive hover/click/drag/delete overlays over placed custom components on the sidebar during Edit Mode
+    // Note: Keep Repeater alive while dragging (never clear model on dragCardActive!) so MouseArea keeps receiving move/release events.
+    Repeater {
+        model: (win.inCustomizeMode && win.barController && ("customComponents" in win.barController))
+            ? (win.barController.customComponents || [])
+            : []
+
+        delegate: Item {
+            id: sbEditTarget
+            required property var modelData
+            readonly property bool isBeingDragged: win.dragCardActive && win.dragMovingInstanceId === modelData.id
+            readonly property real posY: {
+                const _t = win.barController ? win.barController.customShiftTick : 0
+                if (win.barController && win.barController.customRenderedPositions && (modelData.id in win.barController.customRenderedPositions))
+                    return win.barController.customRenderedPositions[modelData.id]
+                if (win.barController && win.barController.customItemPositions && (modelData.id in win.barController.customItemPositions))
+                    return win.barController.customItemPositions[modelData.id]
+                return -999
+            }
+            readonly property real compH: {
+                const _t = win.barController ? win.barController.customShiftTick : 0
+                if (win.barController && "_liveCustomHeight" in win.barController)
+                    return win.barController._liveCustomHeight(modelData)
+                return 96
+            }
+            readonly property real barX: win.barWindow ? (win.barWindow.x - win.x) : 4
+            readonly property real barY: win.barWindow ? (win.barWindow.y - win.y) : 4
+            readonly property real cardW: (win.barController && "cardWidth" in win.barController) ? win.barController.cardWidth : 156
+
+            z: 6
+            x: barX
+            y: barY + posY
+            width: cardW
+            height: compH
+            visible: isBeingDragged || (posY >= -2 && compH > 0.5)
+            opacity: isBeingDragged ? 0 : (win.dragCardActive ? 0.3 : 1)
+
+            Rectangle {
+                anchors.fill: parent
+                radius: 14
+                color: sbEditMouse.containsMouse ? Qt.alpha(win.style.accent, 0.18) : "transparent"
+                border.width: (win.editingInstanceId === sbEditTarget.modelData.id || sbEditMouse.containsMouse) ? 1.5 : 1
+                border.color: (win.editingInstanceId === sbEditTarget.modelData.id || sbEditMouse.containsMouse)
+                    ? win.style.accent
+                    : Qt.alpha(win.style.accent, 0.40)
+
+                MouseArea {
+                    id: sbEditMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    preventStealing: true
+                    cursorShape: isDragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                    property real pressX: 0
+                    property real pressY: 0
+                    property bool isDragging: false
+
+                    onPressed: mouse => {
+                        pressX = mouse.x
+                        pressY = mouse.y
+                        isDragging = false
+                    }
+                    onPositionChanged: mouse => {
+                        if (!(pressedButtons & Qt.LeftButton))
+                            return
+                        const dx = mouse.x - pressX
+                        const dy = mouse.y - pressY
+                        const pt = sbEditMouse.mapToItem(win.contentItem, mouse.x, mouse.y)
+                        if (!isDragging && (dx * dx + dy * dy) >= 25) {
+                            isDragging = true
+                            win.startCustomDrag(sbEditTarget.modelData.type, sbEditTarget.modelData.config, pt.x, pt.y, sbEditTarget.modelData.id)
+                        } else if (isDragging) {
+                            win.moveCustomDrag(pt.x, pt.y)
+                        }
+                    }
+                    onReleased: {
+                        if (isDragging) {
+                            isDragging = false
+                            win.finishCustomDrag()
+                        } else {
+                            win.openCustomEditor(sbEditTarget.modelData.type, sbEditTarget.modelData.id, sbEditTarget.modelData.config)
+                        }
+                    }
+                    onCanceled: {
+                        if (isDragging) {
+                            isDragging = false
+                            win.cancelCustomDrag()
+                        }
+                    }
+                }
+
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.topMargin: 5
+                    anchors.rightMargin: 5
+                    width: 22
+                    height: 22
+                    radius: 11
+                    color: sbDelMouse.containsMouse ? "#E05A5A" : Qt.rgba(0, 0, 0, 0.72)
+                    border.width: 1
+                    border.color: Qt.rgba(1, 1, 1, 0.25)
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "\u2715"
+                        color: "#FFFFFF"
+                        font.pixelSize: 10
+                        font.weight: Font.Bold
+                    }
+
+                    MouseArea {
+                        id: sbDelMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: mouse => {
+                            mouse.accepted = true
+                            const rmId = sbEditTarget.modelData.id
+                            if (win.barController && "removeCustomComponent" in win.barController)
+                                win.barController.removeCustomComponent(rmId)
+                            if (win.editingInstanceId === rmId) {
+                                win.editingInstanceId = ""
+                                win.activePage = "customize"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Floating tilted component card following the cursor during Drag & Drop to sidebar
+    Item {
+        id: floatingDragCard
+        z: 100
+        visible: win.dragCardActive
+        x: Math.round(win.dragCardX - width / 2)
+        y: Math.round(win.dragCardY - height / 2)
+        width: win.dragCardW
+        height: win.dragCardH
+        rotation: -3.5
+        scale: 1.03
+
+        PondShadow {
+            anchors.fill: parent
+            cornerRadius: 16
+            shadows: win.style.frontShadows
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: 16
+            color: Qt.rgba(0.11, 0.11, 0.12, 0.94)
+            border.width: 1
+            border.color: Qt.alpha(win.style.text, 0.20)
+        }
+
+        LivePreviewView {
+            anchors.fill: parent
+            visible: win.dragCardActive
+            style: win.style
+            telemetry: settingsCustomTelemetry
+            componentType: win.dragCardType !== "" ? win.dragCardType : "chronograph"
+            config: win.dragCardConfig
+            previewMode: true
         }
     }
 
@@ -246,7 +657,9 @@ Window {
         sequence: "Escape"
         enabled: win.visible && !win.recordingHotkey
         onActivated: {
-            if (win.activePage === "keybinds" || win.activePage === "widgets")
+            if (win.activePage === "customizeEdit")
+                win.activePage = "customize"
+            else if (win.activePage === "keybinds" || win.activePage === "pinnedApps" || win.activePage === "customize")
                 win.activePage = "system"
             else if (win.activePage === "wallpaper")
                 win.activePage = "appearance"
@@ -382,8 +795,6 @@ Window {
         height: 34
         radius: win.style.radiusMd
         color: Qt.alpha(win.style.accent, updateBarHover.hovered ? 0.24 : 0.14)
-        border.width: 1
-        border.color: Qt.alpha(win.style.accent, updateBarHover.hovered ? 0.55 : 0.35)
         enabled: shown
         visible: opacity > 0.001
         opacity: shown ? 1 : 0
@@ -912,7 +1323,7 @@ Window {
         anchors.centerIn: parent
         width: modalHost.item ? Math.ceil(modalHost.item.implicitWidth * modalHost.item.scale) : 0
         height: modalHost.item ? Math.ceil(modalHost.item.implicitHeight * modalHost.item.scale) : 0
-        radius: 32 * (modalHost.item ? modalHost.item.scale : 1)
+        radius: (win.activePage === "customizeEdit" ? 22 : 32) * (modalHost.item ? modalHost.item.scale : 1)
         color: "transparent"
         visible: win.style.translucent && win.modalOpen && modalHost.opacity > 0.001 && width > 0
         opacity: modalHost.opacity
@@ -938,7 +1349,9 @@ Window {
             if (win.activePage === "wallpaper") return wallpaperModalComp
             if (win.activePage === "system") return systemModalComp
             if (win.activePage === "keybinds") return keybindsModalComp
-            if (win.activePage === "widgets") return widgetsModalComp
+            if (win.activePage === "pinnedApps") return pinnedAppsModalComp
+            if (win.activePage === "customize") return customizeModalComp
+            if (win.activePage === "customizeEdit") return customizeEditModalComp
             if (win.activePage === "updates") return updatesModalComp
             return null
         }
@@ -1947,19 +2360,50 @@ Window {
                     }
                 }
 
-                // Widgets subpage navigation row
+                // Pinned apps subpage navigation row
                 PondListRow {
                     width: sysCol.width
                     style: win.style
                     rowHeight: win.style.modalRowHeight
                     bordered: true
                     hoverFill: win.style.drawerRowHover
-                    onClicked: win.activePage = "widgets"
+                    onClicked: win.activePage = "pinnedApps"
 
                     Text {
                         x: win.style.modalRowPadding
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Widgets"
+                        text: "Pinned apps"
+                        color: win.style.text
+                        font.family: win.style.bodyFontFamily
+                        font.weight: Font.Medium
+                        font.pixelSize: win.style.fontSubhead
+                    }
+
+                    Text {
+                        anchors.right: parent.right
+                        anchors.rightMargin: win.style.modalRowPadding
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "\u203A"
+                        color: win.style.text
+                        opacity: 0.65
+                        font.family: win.style.bodyFontFamily
+                        font.pixelSize: 18
+                    }
+                }
+
+                // Customize sidebar components subpage navigation row
+                PondListRow {
+                    width: sysCol.width
+                    style: win.style
+                    rowHeight: win.style.modalRowHeight
+                    bordered: true
+                    hoverFill: win.style.drawerRowHover
+                    onClicked: win.activePage = "customize"
+
+                    Text {
+                        x: win.style.modalRowPadding
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Customize sidebar"
                         color: win.style.text
                         font.family: win.style.bodyFontFamily
                         font.weight: Font.Medium
@@ -2801,30 +3245,95 @@ Window {
         }
     }
 
-    // Modal 5: Custom Widgets Manager Modal (standardized 30px margins, PondModalHeader, PondField, PondListRow, PondScrollBar)
+    // Modal 5b: Minimap Pinned Apps Modal (toggle ON/OFF + live preview + Launchpad app picker)
     Component {
-        id: widgetsModalComp
+        id: pinnedAppsModalComp
 
         Item {
-            id: wgModal
+            id: paModal
 
+            readonly property bool pinnedEnabled: win.barController && ("pinnedAppsEnabled" in win.barController)
+                ? !!win.barController.pinnedAppsEnabled
+                : true
+            readonly property var rawPinnedApps: win.barController && ("pinnedApps" in win.barController)
+                ? (win.barController.pinnedApps || [])
+                : []
+            property var initialPinnedIds: ({})
+            property int previewScrollStart: 0
             property string searchQuery: ""
 
-            readonly property var allCustomWidgets: win.barController && ("customWidgetsList" in win.barController)
-                ? (win.barController.customWidgetsList || [])
-                : []
-            readonly property var filteredWidgets: {
+            Component.onCompleted: {
+                const map = ({})
+                const cur = rawPinnedApps || []
+                for (let i = 0; i < cur.length; i++) {
+                    if (cur[i] && cur[i].id)
+                        map[cur[i].id] = i + 1
+                }
+                initialPinnedIds = map
+            }
+
+            readonly property var previewItems: {
+                const cur = rawPinnedApps || []
+                const lib = settingsAppLibrary.apps || []
+                const rev = settingsAppLibrary.iconRevision
+                const out = []
+                for (let i = 0; i < cur.length; i++) {
+                    const p = cur[i]
+                    if (!p || !p.id) continue
+                    const pLow = String(p.id).toLowerCase()
+                    let match = null
+                    for (let j = 0; j < lib.length; j++) {
+                        if (lib[j] && (lib[j].id === p.id || (lib[j].id && lib[j].id.toLowerCase() === pLow))) {
+                            match = lib[j]
+                            break
+                        }
+                    }
+                    out.push({
+                        id: match ? match.id : p.id,
+                        name: (match && match.name) ? match.name : (p.name || p.id),
+                        icon: (match && match.icon) ? match.icon.replace(/\/\d+$/, "/" + rev) : ""
+                    })
+                }
+                return out
+            }
+
+            readonly property var orderedApps: {
+                const all = settingsAppLibrary.apps || []
+                const snap = initialPinnedIds || ({})
+                const pinnedFirst = []
+                const rest = []
+                for (let i = 0; i < all.length; i++) {
+                    const a = all[i]
+                    if (!a || !a.id) continue
+                    if (snap[a.id])
+                        pinnedFirst.push({ app: a, order: snap[a.id] })
+                    else
+                        rest.push(a)
+                }
+                pinnedFirst.sort((a, b) => a.order - b.order)
+                const merged = []
+                for (let i = 0; i < pinnedFirst.length; i++)
+                    merged.push(pinnedFirst[i].app)
+                for (let i = 0; i < rest.length; i++)
+                    merged.push(rest[i])
+                return merged
+            }
+
+            readonly property var filteredApps: {
                 const q = searchQuery.trim().toLowerCase()
                 if (q.length === 0)
-                    return allCustomWidgets
-                return allCustomWidgets.filter(it =>
-                    (it.title || "").toLowerCase().indexOf(q) >= 0 ||
-                    (it.name || "").toLowerCase().indexOf(q) >= 0
-                )
+                    return orderedApps
+                return orderedApps.filter(a => (a.name || "").toLowerCase().indexOf(q) >= 0)
+            }
+
+            onPreviewItemsChanged: {
+                const maxStart = Math.max(0, previewItems.length + 1 - 3)
+                if (previewScrollStart > maxStart)
+                    previewScrollStart = maxStart
             }
 
             implicitWidth: win.style.modalWidth
-            implicitHeight: Math.min(620, Math.max(320, win.height - 70))
+            implicitHeight: Math.min(760, Math.max(480, win.height - 70))
             scale: Math.min(1, (win.width - 60) / implicitWidth)
 
             PondPanelSurface {
@@ -2838,109 +3347,350 @@ Window {
 
             PondModalHeader {
                 style: win.style
-                title: "Widgets"
+                title: "Pinned apps"
 
-                PondButton {
+                PondToggle {
                     style: win.style
-                    variant: "compact"
-                    text: "Refresh"
-                    onClicked: {
-                        if (win.barController && "refreshCustomWidgets" in win.barController)
-                            win.barController.refreshCustomWidgets()
+                    checked: paModal.pinnedEnabled
+                    onToggled: nextState => {
+                        if (win.barController && "setPinnedAppsEnabled" in win.barController)
+                            win.barController.setPinnedAppsEnabled(nextState)
                     }
                 }
             }
 
-            // Shared PondField search bar (matches Keybinds modal geometry)
-            PondField {
-                id: wgSearchField
+            Text {
                 x: win.style.modalContentPadding
-                y: 82
-                width: wgModal.width - win.style.modalContentPadding * 2
-                style: win.style
-                showSearchIcon: true
-                clearable: true
-                placeholderText: "Search custom widgets"
-                onTextChanged: wgModal.searchQuery = text
-                onCleared: wgSearchField.focusEditor()
+                y: 68
+                width: paModal.width - win.style.modalContentPadding * 2
+                text: "Pin apps to the minimap for quick access"
+                color: win.style.text
+                opacity: 0.62
+                font.family: win.style.bodyFontFamily
+                font.pixelSize: win.style.fontBody
             }
 
-            ListView {
-                id: wgList
+            // Live miniature minimap preview box
+            Rectangle {
+                id: previewFrame
+
                 x: win.style.modalContentPadding
-                y: 138
-                width: wgModal.width - win.style.modalContentPadding * 2
-                height: wgModal.height - 158
+                y: 98
+                width: paModal.width - win.style.modalContentPadding * 2
+                height: 242
+                radius: win.style.radiusLg + 6
+                color: win.style.translucent ? Qt.rgba(0, 0, 0, 0.24) : win.style.inlineFill
+                border.width: 1
+                border.color: win.style.outline
                 clip: true
-                spacing: win.style.spaceSm
-                boundsBehavior: Flickable.StopAtBounds
-                model: wgModal.filteredWidgets
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOff }
 
-                delegate: PondListRow {
-                    id: wgRow
-                    required property var modelData
+                readonly property int previewMaxScroll: Math.max(0, paModal.previewItems.length + 1 - 3)
+                readonly property int currentScroll: Math.min(previewMaxScroll, paModal.previewScrollStart)
 
-                    width: wgList.width
-                    style: win.style
-                    rowHeight: 56
-                    bordered: true
-                    clickable: false
+                WheelHandler {
+                    enabled: previewFrame.previewMaxScroll > 0
+                    acceptedDevices: PointerDevice.AllDevices
+                    onWheel: event => {
+                        event.accepted = true
+                        const dy = event.angleDelta.y !== 0 ? event.angleDelta.y : event.pixelDelta.y
+                        const dx = event.angleDelta.x !== 0 ? event.angleDelta.x : event.pixelDelta.x
+                        const delta = dx !== 0 ? dx : dy
+                        if (delta < 0)
+                            paModal.previewScrollStart = Math.min(previewFrame.previewMaxScroll, previewFrame.currentScroll + 1)
+                        else if (delta > 0)
+                            paModal.previewScrollStart = Math.max(0, previewFrame.currentScroll - 1)
+                    }
+                }
 
-                    Column {
-                        x: win.style.modalRowPadding
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 96
-                        spacing: 2
+                // Enlarged miniature PondMinimap card cropped at top edge
+                Rectangle {
+                    id: miniCard
 
-                        Text {
-                            width: parent.width
-                            elide: Text.ElideRight
-                            text: wgRow.modelData.title || wgRow.modelData.name
-                            color: win.style.text
-                            font.family: win.style.bodyFontFamily
-                            font.weight: Font.Medium
-                            font.pixelSize: win.style.fontSubhead
-                        }
+                    width: 206
+                    height: 254
+                    x: (parent.width - width) / 2
+                    y: -36
+                    radius: 22
+                    color: win.style.translucent ? Qt.rgba(1, 1, 1, 0.025) : win.style.sidebarBackground
+                    border.width: 1
+                    border.color: win.style.sidebarBorder
+                    antialiasing: true
 
-                        Text {
-                            width: parent.width
-                            elide: Text.ElideRight
-                            text: wgRow.modelData.inConfig
-                                ? `${wgRow.modelData.name} \u00B7 ${wgRow.modelData.slot} slot`
-                                : `${wgRow.modelData.name} \u00B7 Add to sidebar config`
-                            color: win.style.text
-                            opacity: 0.55
-                            font.family: win.style.bodyFontFamily
-                            font.pixelSize: win.style.fontSmall
+                    // Workspace Row 1 dots (near top clip edge)
+                    Repeater {
+                        model: 3
+                        delegate: Rectangle {
+                            required property int index
+                            x: 16 + index * 59 + 25.5
+                            y: 52
+                            width: 5
+                            height: 5
+                            radius: 2.5
+                            color: win.style.workspacePlaceholder
                         }
                     }
 
-                    PondToggle {
-                        anchors.right: parent.right
-                        anchors.rightMargin: win.style.modalRowPadding
-                        anchors.verticalCenter: parent.verticalCenter
-                        style: win.style
-                        checked: !!wgRow.modelData.enabled
-                        onToggled: nextState => {
-                            if (win.barController && "setCustomWidgetEnabled" in win.barController)
-                                win.barController.setCustomWidgetEnabled(wgRow.modelData.name, nextState)
+                    // Workspace Row 2 dots
+                    Repeater {
+                        model: 3
+                        delegate: Rectangle {
+                            required property int index
+                            x: 16 + index * 59 + 25.5
+                            y: 122
+                            width: 5
+                            height: 5
+                            radius: 2.5
+                            color: win.style.workspacePlaceholder
                         }
+                    }
+
+                    // Divider between workspaces & pinned row
+                    Rectangle {
+                        x: 16
+                        y: 169
+                        width: 174
+                        height: 1
+                        color: win.style.sidebarDivider
+                        opacity: paModal.pinnedEnabled ? 1.0 : 0.3
+                        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                    }
+
+                    // Pinned apps preview viewport (3 columns, 56px circles, 3px gap)
+                    Item {
+                        x: 16
+                        y: 184
+                        width: 174
+                        height: 56
+                        clip: true
+                        opacity: paModal.pinnedEnabled ? 1.0 : 0.25
+
+                        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                        Item {
+                            x: -previewFrame.currentScroll * 59
+                            width: Math.max(174, (paModal.previewItems.length + 1) * 59 - 3)
+                            height: 56
+
+                            Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                            Repeater {
+                                model: paModal.previewItems
+
+                                delegate: Item {
+                                    id: pvApp
+
+                                    required property var modelData
+                                    required property int index
+
+                                    x: index * 59
+                                    width: 56
+                                    height: 56
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: 28
+                                        antialiasing: true
+                                        color: pvMouse.containsMouse ? win.style.workspaceHover : "transparent"
+                                        border.width: (pvApp.index === 0 || pvMouse.containsMouse) ? 1.4 : 1
+                                        border.color: (pvApp.index === 0 || pvMouse.containsMouse)
+                                            ? Qt.alpha(win.style.text, 0.78)
+                                            : win.style.workspaceOutline
+                                    }
+
+                                    Image {
+                                        anchors.centerIn: parent
+                                        width: 24
+                                        height: 24
+                                        source: pvApp.modelData.icon || ""
+                                        sourceSize: Qt.size(48, 48)
+                                        fillMode: Image.PreserveAspectFit
+                                        asynchronous: true
+                                        smooth: true
+                                    }
+
+                                    ToolTip.visible: pvMouse.containsMouse
+                                    ToolTip.delay: 400
+                                    ToolTip.text: `Unpin ${pvApp.modelData.name}`
+
+                                    MouseArea {
+                                        id: pvMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (win.barController && "unpinPinnedApp" in win.barController)
+                                                win.barController.unpinPinnedApp(pvApp.modelData.id)
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Trailing dashed pin slot
+                            Item {
+                                x: paModal.previewItems.length * 59
+                                width: 56
+                                height: 56
+
+                                Shape {
+                                    anchors.fill: parent
+                                    preferredRendererType: Shape.CurveRenderer
+
+                                    ShapePath {
+                                        strokeWidth: 1.3
+                                        strokeColor: Qt.alpha(win.style.text, 0.34)
+                                        strokeStyle: ShapePath.DashLine
+                                        dashPattern: [3, 3]
+                                        fillColor: "transparent"
+
+                                        PathAngleArc {
+                                            centerX: 28
+                                            centerY: 28
+                                            radiusX: 27
+                                            radiusY: 27
+                                            startAngle: 0
+                                            sweepAngle: 360
+                                        }
+                                    }
+                                }
+
+                                Image {
+                                    id: pvPinGlyph
+                                    anchors.centerIn: parent
+                                    width: 22
+                                    height: 22
+                                    source: Qt.resolvedUrl("../PondShared/assets/navigation/pin.svg")
+                                    sourceSize: Qt.size(44, 44)
+                                    visible: false
+                                }
+
+                                MultiEffect {
+                                    anchors.fill: pvPinGlyph
+                                    source: pvPinGlyph
+                                    colorization: 1.0
+                                    colorizationColor: win.style.text
+                                    opacity: 0.62
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Search installed apps between preview & list
+            PondField {
+                id: paSearchField
+                x: win.style.modalContentPadding
+                y: 354
+                width: paModal.width - win.style.modalContentPadding * 2
+                style: win.style
+                showSearchIcon: true
+                clearable: true
+                placeholderText: "Search apps..."
+                onTextChanged: paModal.searchQuery = text
+                onCleared: paSearchField.focusEditor()
+            }
+
+            // Installed apps picker list
+            ListView {
+                id: paList
+                x: win.style.modalContentPadding
+                y: 410
+                width: paModal.width - win.style.modalContentPadding * 2
+                height: paModal.height - 430
+                clip: true
+                spacing: 4
+                boundsBehavior: Flickable.StopAtBounds
+                model: paModal.filteredApps
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOff }
+
+                delegate: PondListRow {
+                    id: paRow
+                    required property var modelData
+                    readonly property bool isPinned: {
+                        const cur = paModal.rawPinnedApps || []
+                        for (let i = 0; i < cur.length; i++) {
+                            if (cur[i] && cur[i].id === paRow.modelData.id)
+                                return true
+                        }
+                        return false
+                    }
+
+                    width: paList.width
+                    style: win.style
+                    rowHeight: 46
+                    rowRadius: win.style.radiusMd + 4
+                    selected: isPinned
+                    restFill: "transparent"
+                    hoverFill: win.style.drawerRowHover
+                    selectedFill: win.style.drawerFill
+                    onClicked: {
+                        if (win.barController && "togglePinnedApp" in win.barController)
+                            win.barController.togglePinnedApp(paRow.modelData)
+                    }
+
+                    Image {
+                        x: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 22
+                        height: 22
+                        source: paRow.modelData.icon
+                            ? paRow.modelData.icon.replace(/\/\d+$/, "/" + settingsAppLibrary.iconRevision)
+                            : ""
+                        sourceSize: Qt.size(44, 44)
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                        smooth: true
+                    }
+
+                    Text {
+                        x: 46
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.max(40, parent.width - 88)
+                        elide: Text.ElideRight
+                        text: paRow.modelData.name || ""
+                        color: win.style.text
+                        font.family: win.style.bodyFontFamily
+                        font.weight: Font.Medium
+                        font.pixelSize: win.style.fontSubhead
+                    }
+
+                    Image {
+                        id: paPinIcon
+                        anchors.right: parent.right
+                        anchors.rightMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 18
+                        height: 18
+                        source: Qt.resolvedUrl("../PondShared/assets/navigation/pin.svg")
+                        sourceSize: Qt.size(36, 36)
+                        visible: false
+                    }
+
+                    MultiEffect {
+                        anchors.fill: paPinIcon
+                        source: paPinIcon
+                        colorization: 1.0
+                        colorizationColor: win.style.text
+                        opacity: paRow.isPinned ? 1.0 : (paRow.hovered ? 0.35 : 0)
+                        visible: opacity > 0.001
+
+                        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                     }
                 }
             }
 
             PondScrollBar {
                 style: win.style
-                flickable: wgList
+                flickable: paList
+                verticalInset: 30
             }
 
             Text {
-                anchors.centerIn: wgList
-                visible: wgModal.filteredWidgets.length === 0
-                text: wgModal.allCustomWidgets.length === 0
-                    ? "No custom widgets found."
-                    : "No matching custom widgets."
+                anchors.centerIn: paList
+                visible: paModal.filteredApps.length === 0
+                text: settingsAppLibrary.loading
+                    ? "Loading installed apps..."
+                    : (paModal.orderedApps.length === 0 ? "No installed apps found." : "No matching apps.")
                 color: win.style.text
                 opacity: 0.55
                 font.family: win.style.bodyFontFamily
@@ -2954,6 +3704,1343 @@ Window {
                 z: 15
                 accessibleLabel: "Back to system settings"
                 onClicked: win.activePage = "system"
+            }
+        }
+    }
+
+    // Modal 5c: Customize Sidebar Component Picker (Clocks & Utility templates, click to edit or drag directly to sidebar)
+    Component {
+        id: customizeModalComp
+
+        Item {
+            id: custModal
+
+            readonly property var essentialTemplates: customCatalog.getTemplatesByCategory("essentials")
+            readonly property var clockTemplates: customCatalog.getTemplatesByCategory("clocks")
+            readonly property var utilityTemplates: customCatalog.getTemplatesByCategory("utility")
+            readonly property var widgetTemplates: customCatalog.getTemplatesByCategory("widgets")
+
+            function placedInstanceForType(type: string): var {
+                const list = (win.barController && "customComponents" in win.barController)
+                    ? (win.barController.customComponents || [])
+                    : []
+                for (let i = 0; i < list.length; i++) {
+                    if (list[i] && list[i].type === type)
+                        return list[i]
+                }
+                return null
+            }
+
+            implicitWidth: 604
+            implicitHeight: Math.min(680, Math.max(460, win.height - 70))
+            scale: Math.min(1, (win.width - win.barStripWidth - 60) / implicitWidth)
+
+            PondPanelSurface {
+                anchors.fill: parent
+                style: win.style
+                modalMode: true
+                borderRadius: win.style.modalRadius
+            }
+
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
+
+            PondModalHeader {
+                style: win.style
+                title: "Customize sidebar"
+            }
+
+            Text {
+                x: win.style.modalContentPadding
+                y: 66
+                width: custModal.width - win.style.modalContentPadding * 2
+                text: "Click a component to customize it, or drag it directly to sidebar"
+                color: win.style.text
+                opacity: 0.62
+                font.family: win.style.bodyFontFamily
+                font.pixelSize: win.style.fontBody
+            }
+
+            Flickable {
+                id: custFlick
+                x: win.style.modalContentPadding
+                y: 98
+                width: custModal.width - win.style.modalContentPadding * 2
+                height: custModal.height - 118
+                contentWidth: width
+                contentHeight: custContentCol.implicitHeight + 16
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOff }
+
+                Column {
+                    id: custContentCol
+                    width: custFlick.width
+                    spacing: 22
+
+                    // --- ESSENTIALS SECTION (5 default PondOS widgets, above Clocks) ---
+                    Column {
+                        width: parent.width
+                        spacing: 12
+
+                        Text {
+                            text: "Essentials"
+                            color: win.style.text
+                            font.family: win.style.titleFontFamily
+                            font.pixelSize: 20
+                        }
+
+                        Grid {
+                            columns: 3
+                            columnSpacing: 16
+                            rowSpacing: 16
+
+                            Repeater {
+                                model: custModal.essentialTemplates
+
+                                delegate: Column {
+                                    id: essTile
+                                    required property var modelData
+                                    readonly property var placedInst: custModal.placedInstanceForType(modelData.type)
+                                    readonly property var activeCfg: (placedInst && placedInst.config) ? placedInst.config : modelData.defaultConfig
+                                    width: 170
+                                    spacing: 7
+
+                                    Rectangle {
+                                        width: 170
+                                        height: 118
+                                        radius: 16
+                                        color: essMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.28)
+                                        border.width: 1
+                                        border.color: essMouse.containsMouse ? Qt.alpha(win.style.accent, 0.55) : win.style.outline
+                                        antialiasing: true
+
+                                        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+                                        Rectangle {
+                                            anchors.centerIn: parent
+                                            width: 156
+                                            height: essTile.modelData.expandedHeight
+                                            scale: Math.min(148 / 156, 100 / Math.max(1, essTile.modelData.expandedHeight))
+                                            radius: Math.min(14, essTile.modelData.expandedHeight * 0.34)
+                                            color: Qt.rgba(1, 1, 1, 0.055)
+                                            border.width: 1
+                                            border.color: Qt.rgba(1, 1, 1, 0.10)
+                                            antialiasing: true
+                                            opacity: (win.dragCardActive && win.dragCardType === essTile.modelData.type) ? 0.25 : 1.0
+
+                                            LivePreviewView {
+                                                anchors.fill: parent
+                                                style: win.style
+                                                telemetry: settingsCustomTelemetry
+                                                componentType: essTile.modelData.type
+                                                config: essTile.activeCfg
+                                                previewMode: true
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: essMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            preventStealing: true
+                                            cursorShape: isDragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                            property real pressX: 0
+                                            property real pressY: 0
+                                            property bool isDragging: false
+
+                                            onPressed: mouse => {
+                                                pressX = mouse.x
+                                                pressY = mouse.y
+                                                isDragging = false
+                                            }
+                                            onPositionChanged: mouse => {
+                                                if (!(pressedButtons & Qt.LeftButton))
+                                                    return
+                                                const dx = mouse.x - pressX
+                                                const dy = mouse.y - pressY
+                                                const pt = essMouse.mapToItem(win.contentItem, mouse.x, mouse.y)
+                                                if (!isDragging && (dx * dx + dy * dy) >= 64) {
+                                                    isDragging = true
+                                                    const moveId = essTile.placedInst ? essTile.placedInst.id : ""
+                                                    win.startCustomDrag(essTile.modelData.type, essTile.activeCfg, pt.x, pt.y, moveId)
+                                                } else if (isDragging) {
+                                                    win.moveCustomDrag(pt.x, pt.y)
+                                                }
+                                            }
+                                            onReleased: {
+                                                if (isDragging) {
+                                                    isDragging = false
+                                                    win.finishCustomDrag()
+                                                } else {
+                                                    const existingId = essTile.placedInst ? essTile.placedInst.id : ""
+                                                    win.openCustomEditor(essTile.modelData.type, existingId, essTile.activeCfg)
+                                                }
+                                            }
+                                            onCanceled: {
+                                                if (isDragging) {
+                                                    isDragging = false
+                                                    win.cancelCustomDrag()
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        text: essTile.modelData.name
+                                        color: win.style.text
+                                        opacity: essMouse.containsMouse ? 0.85 : 0.48
+                                        font.family: win.style.bodyFontFamily
+                                        font.pixelSize: 11
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // --- CLOCKS SECTION ---
+                    Column {
+                        width: parent.width
+                        spacing: 12
+
+                        Text {
+                            text: "Clocks"
+                            color: win.style.text
+                            font.family: win.style.titleFontFamily
+                            font.pixelSize: 20
+                        }
+
+                        Grid {
+                            columns: 3
+                            columnSpacing: 16
+                            rowSpacing: 16
+
+                            Repeater {
+                                model: custModal.clockTemplates
+
+                                delegate: Column {
+                                    id: clkTile
+                                    required property var modelData
+                                    width: 170
+                                    spacing: 7
+
+                                    Rectangle {
+                                        id: clkBox
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        width: 162
+                                        height: 162
+                                        radius: 16
+                                        color: clkMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.28)
+                                        border.width: 1
+                                        border.color: clkMouse.containsMouse ? Qt.alpha(win.style.accent, 0.55) : win.style.outline
+                                        antialiasing: true
+
+                                        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+                                        LivePreviewView {
+                                            anchors.centerIn: parent
+                                            width: 162
+                                            height: 162
+                                            style: win.style
+                                            telemetry: settingsCustomTelemetry
+                                            componentType: clkTile.modelData.type
+                                            config: clkTile.modelData.defaultConfig
+                                            previewMode: true
+                                            opacity: (win.dragCardActive && win.dragCardType === clkTile.modelData.type) ? 0.25 : 1.0
+                                        }
+
+                                        MouseArea {
+                                            id: clkMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            preventStealing: true
+                                            cursorShape: isDragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                            property real pressX: 0
+                                            property real pressY: 0
+                                            property bool isDragging: false
+
+                                            onPressed: mouse => {
+                                                pressX = mouse.x
+                                                pressY = mouse.y
+                                                isDragging = false
+                                            }
+                                            onPositionChanged: mouse => {
+                                                if (!(pressedButtons & Qt.LeftButton))
+                                                    return
+                                                const dx = mouse.x - pressX
+                                                const dy = mouse.y - pressY
+                                                const pt = clkMouse.mapToItem(win.contentItem, mouse.x, mouse.y)
+                                                if (!isDragging && (dx * dx + dy * dy) >= 64) {
+                                                    isDragging = true
+                                                    win.startCustomDrag(clkTile.modelData.type, clkTile.modelData.defaultConfig, pt.x, pt.y, "")
+                                                } else if (isDragging) {
+                                                    win.moveCustomDrag(pt.x, pt.y)
+                                                }
+                                            }
+                                            onReleased: {
+                                                if (isDragging) {
+                                                    isDragging = false
+                                                    win.finishCustomDrag()
+                                                } else {
+                                                    win.openCustomEditor(clkTile.modelData.type, "", clkTile.modelData.defaultConfig)
+                                                }
+                                            }
+                                            onCanceled: {
+                                                if (isDragging) {
+                                                    isDragging = false
+                                                    win.cancelCustomDrag()
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        text: `${clkTile.modelData.name} \u00B7 ${clkTile.modelData.optionsCount} options`
+                                        color: win.style.text
+                                        opacity: clkMouse.containsMouse ? 0.85 : 0.48
+                                        font.family: win.style.bodyFontFamily
+                                        font.pixelSize: 11
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // --- UTILITY SECTION ---
+                    Column {
+                        width: parent.width
+                        spacing: 12
+
+                        Text {
+                            text: "Utility"
+                            color: win.style.text
+                            font.family: win.style.titleFontFamily
+                            font.pixelSize: 20
+                        }
+
+                        Grid {
+                            columns: 3
+                            columnSpacing: 16
+                            rowSpacing: 16
+
+                            Repeater {
+                                model: custModal.utilityTemplates
+
+                                delegate: Column {
+                                    id: utilTile
+                                    required property var modelData
+                                    width: 170
+                                    spacing: 7
+
+                                    Rectangle {
+                                        width: 170
+                                        height: 118
+                                        radius: 16
+                                        color: utilMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.28)
+                                        border.width: 1
+                                        border.color: utilMouse.containsMouse ? Qt.alpha(win.style.accent, 0.55) : win.style.outline
+                                        antialiasing: true
+
+                                        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+                                        Rectangle {
+                                            anchors.centerIn: parent
+                                            width: 156
+                                            height: utilTile.modelData.expandedHeight
+                                            scale: Math.min(148 / 156, 102 / Math.max(1, utilTile.modelData.expandedHeight))
+                                            radius: Math.min(14, utilTile.modelData.expandedHeight * 0.34)
+                                            color: Qt.rgba(1, 1, 1, 0.055)
+                                            border.width: 1
+                                            border.color: Qt.rgba(1, 1, 1, 0.10)
+                                            antialiasing: true
+                                            opacity: (win.dragCardActive && win.dragCardType === utilTile.modelData.type) ? 0.25 : 1.0
+
+                                            LivePreviewView {
+                                                anchors.fill: parent
+                                                style: win.style
+                                                telemetry: settingsCustomTelemetry
+                                                componentType: utilTile.modelData.type
+                                                config: utilTile.modelData.defaultConfig
+                                                previewMode: true
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: utilMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            preventStealing: true
+                                            cursorShape: isDragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                            property real pressX: 0
+                                            property real pressY: 0
+                                            property bool isDragging: false
+
+                                            onPressed: mouse => {
+                                                pressX = mouse.x
+                                                pressY = mouse.y
+                                                isDragging = false
+                                            }
+                                            onPositionChanged: mouse => {
+                                                if (!(pressedButtons & Qt.LeftButton))
+                                                    return
+                                                const dx = mouse.x - pressX
+                                                const dy = mouse.y - pressY
+                                                const pt = utilMouse.mapToItem(win.contentItem, mouse.x, mouse.y)
+                                                if (!isDragging && (dx * dx + dy * dy) >= 64) {
+                                                    isDragging = true
+                                                    win.startCustomDrag(utilTile.modelData.type, utilTile.modelData.defaultConfig, pt.x, pt.y, "")
+                                                } else if (isDragging) {
+                                                    win.moveCustomDrag(pt.x, pt.y)
+                                                }
+                                            }
+                                            onReleased: {
+                                                if (isDragging) {
+                                                    isDragging = false
+                                                    win.finishCustomDrag()
+                                                } else {
+                                                    win.openCustomEditor(utilTile.modelData.type, "", utilTile.modelData.defaultConfig)
+                                                }
+                                            }
+                                            onCanceled: {
+                                                if (isDragging) {
+                                                    isDragging = false
+                                                    win.cancelCustomDrag()
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        text: utilTile.modelData.name
+                                        color: win.style.text
+                                        opacity: utilMouse.containsMouse ? 0.85 : 0.48
+                                        font.family: win.style.bodyFontFamily
+                                        font.pixelSize: 11
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // --- WIDGETS SECTION (all Pond custom widgets with live previews) ---
+                    Column {
+                        width: parent.width
+                        spacing: 12
+
+                        Text {
+                            text: "Widgets"
+                            color: win.style.text
+                            font.family: win.style.titleFontFamily
+                            font.pixelSize: 20
+                        }
+
+                        Grid {
+                            columns: 3
+                            columnSpacing: 16
+                            rowSpacing: 16
+
+                            Repeater {
+                                model: custModal.widgetTemplates
+
+                                delegate: Column {
+                                    id: widTile
+                                    required property var modelData
+                                    readonly property var placedInst: custModal.placedInstanceForType(modelData.type)
+                                    width: 170
+                                    spacing: 7
+
+                                    Rectangle {
+                                        width: 170
+                                        height: 118
+                                        radius: 16
+                                        color: widMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.28)
+                                        border.width: 1
+                                        border.color: widMouse.containsMouse ? Qt.alpha(win.style.accent, 0.55) : win.style.outline
+                                        antialiasing: true
+
+                                        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+                                        LivePreviewView {
+                                            anchors.centerIn: parent
+                                            width: 156
+                                            height: Math.min(104, widTile.modelData.expandedHeight)
+                                            style: win.style
+                                            telemetry: settingsCustomTelemetry
+                                            componentType: widTile.modelData.type
+                                            config: widTile.modelData.defaultConfig
+                                            previewMode: true
+                                            opacity: (win.dragCardActive && win.dragCardType === widTile.modelData.type) ? 0.25 : 1.0
+                                        }
+
+                                        MouseArea {
+                                            id: widMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            preventStealing: true
+                                            cursorShape: isDragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                            property real pressX: 0
+                                            property real pressY: 0
+                                            property bool isDragging: false
+
+                                            onPressed: mouse => {
+                                                pressX = mouse.x
+                                                pressY = mouse.y
+                                                isDragging = false
+                                            }
+                                            onPositionChanged: mouse => {
+                                                if (!(pressedButtons & Qt.LeftButton))
+                                                    return
+                                                const dx = mouse.x - pressX
+                                                const dy = mouse.y - pressY
+                                                const pt = widMouse.mapToItem(win.contentItem, mouse.x, mouse.y)
+                                                if (!isDragging && (dx * dx + dy * dy) >= 64) {
+                                                    isDragging = true
+                                                    const moveId = widTile.placedInst ? widTile.placedInst.id : ""
+                                                    win.startCustomDrag(widTile.modelData.type, widTile.modelData.defaultConfig, pt.x, pt.y, moveId)
+                                                } else if (isDragging) {
+                                                    win.moveCustomDrag(pt.x, pt.y)
+                                                }
+                                            }
+                                            onReleased: {
+                                                if (isDragging) {
+                                                    isDragging = false
+                                                    win.finishCustomDrag()
+                                                } else {
+                                                    const existingId = widTile.placedInst ? widTile.placedInst.id : ""
+                                                    const liveCfg = (widTile.placedInst && widTile.placedInst.config) ? widTile.placedInst.config : widTile.modelData.defaultConfig
+                                                    win.openCustomEditor(widTile.modelData.type, existingId, liveCfg)
+                                                }
+                                            }
+                                            onCanceled: {
+                                                if (isDragging) {
+                                                    isDragging = false
+                                                    win.cancelCustomDrag()
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        text: widTile.modelData.name
+                                        color: win.style.text
+                                        opacity: widMouse.containsMouse ? 0.85 : 0.48
+                                        font.family: win.style.bodyFontFamily
+                                        font.pixelSize: 11
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            PondScrollBar {
+                style: win.style
+                flickable: custFlick
+            }
+
+            PondCloseButton {
+                style: win.style
+                x: parent.width - 20
+                y: -13
+                z: 15
+                accessibleLabel: "Close customize sidebar"
+                onClicked: win.activePage = ""
+            }
+        }
+    }
+
+    // Modal 5d: Component Editor (Exact PondOS 50/50 dotted canvas + live auto-saving options, drag-only placement)
+    Component {
+        id: customizeEditModalComp
+
+        Item {
+            id: edModal
+
+            readonly property var tpl: customCatalog.getTemplate(win.editingCustomType)
+            readonly property var cfg: win.editingCustomConfig || ({})
+            readonly property bool isClock: tpl && tpl.category === "clocks"
+            readonly property bool isEssential: customCatalog.isEssentialWidget(win.editingCustomType)
+            readonly property bool isNativeWidget: customCatalog.isNativeWidget(win.editingCustomType)
+            readonly property bool isEditingExisting: win.editingInstanceId !== ""
+
+            implicitWidth: 644
+            implicitHeight: Math.min(432, Math.max(380, win.height - 120))
+            scale: Math.min(1, (win.width - win.barStripWidth - 60) / implicitWidth)
+
+            PondShadow {
+                anchors.fill: parent
+                cornerRadius: 22
+                shadows: win.style.frontShadows
+            }
+
+            Rectangle {
+                id: edCardSurface
+                anchors.fill: parent
+                radius: 22
+                color: "#1B1B1C"
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.08)
+                antialiasing: true
+            }
+
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
+
+            // Left pane (exact 50% split): clean dotted canvas with centered draggable component card
+            Item {
+                id: edLeftPane
+                x: 0
+                y: 0
+                width: Math.round(parent.width * 0.50)
+                height: parent.height
+
+                // Dotted grid canvas filling the left half cleanly inside the rounded corners
+                Canvas {
+                    anchors.fill: parent
+                    anchors.margins: 16
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.clearRect(0, 0, width, height)
+                        ctx.fillStyle = "rgba(255,255,255,0.10)"
+                        const step = 24
+                        const offX = ((width % step) * 0.5)
+                        const offY = ((height % step) * 0.5)
+                        for (let gx = offX; gx <= width; gx += step) {
+                            for (let gy = offY; gy <= height; gy += step) {
+                                ctx.beginPath()
+                                ctx.arc(gx, gy, 0.95, 0, Math.PI * 2)
+                                ctx.fill()
+                            }
+                        }
+                    }
+                    Component.onCompleted: requestPaint()
+                }
+
+                // Full-height vertical divider line edge-to-edge (matches design 1:1)
+                Rectangle {
+                    anchors.right: parent.right
+                    y: 0
+                    width: 1
+                    height: parent.height
+                    color: Qt.rgba(1, 1, 1, 0.08)
+                }
+
+                // Centered rounded component slot — drag directly onto sidebar
+                Rectangle {
+                    id: edPreviewSlot
+                    anchors.centerIn: parent
+                    readonly property real tplH: edModal.tpl ? edModal.tpl.expandedHeight : 156
+                    readonly property real slotScale: edModal.isClock ? 1.0 : Math.min(1.18, 184 / Math.max(1, tplH))
+                    width: edModal.isClock ? 196 : Math.round(156 * slotScale)
+                    height: edModal.isClock ? 196 : Math.max(48, Math.round(tplH * slotScale))
+                    radius: edModal.isClock ? 18 : Math.min(16, height * 0.30)
+                    color: "#181819"
+                    border.width: 1
+                    border.color: edDragMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.24) : Qt.rgba(1, 1, 1, 0.11)
+                    antialiasing: true
+
+                    Behavior on border.color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+                    LivePreviewView {
+                        anchors.centerIn: parent
+                        width: edModal.isClock ? 196 : 156
+                        height: edModal.isClock ? 196 : edPreviewSlot.tplH
+                        scale: edPreviewSlot.slotScale
+                        style: win.style
+                        telemetry: settingsCustomTelemetry
+                        componentType: win.editingCustomType
+                        config: edModal.cfg
+                        previewMode: true
+                        visible: !win.dragCardActive
+                    }
+
+                    MouseArea {
+                        id: edDragMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        preventStealing: true
+                        enabled: true
+                        cursorShape: isDragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                        property real pressX: 0
+                        property real pressY: 0
+                        property bool isDragging: false
+
+                        onPressed: mouse => {
+                            pressX = mouse.x
+                            pressY = mouse.y
+                            isDragging = false
+                        }
+                        onPositionChanged: mouse => {
+                            if (!(pressedButtons & Qt.LeftButton))
+                                return
+                            const dx = mouse.x - pressX
+                            const dy = mouse.y - pressY
+                            const pt = edDragMouse.mapToItem(win.contentItem, mouse.x, mouse.y)
+                            if (!isDragging && (dx * dx + dy * dy) >= 25) {
+                                isDragging = true
+                                const moveId = edModal.isEditingExisting ? win.editingInstanceId : ""
+                                win.startCustomDrag(win.editingCustomType, edModal.cfg, pt.x, pt.y, moveId)
+                            } else if (isDragging) {
+                                win.moveCustomDrag(pt.x, pt.y)
+                            }
+                        }
+                        onReleased: {
+                            if (isDragging) {
+                                isDragging = false
+                                win.finishCustomDrag()
+                            }
+                        }
+                        onCanceled: {
+                            if (isDragging) {
+                                isDragging = false
+                                win.cancelCustomDrag()
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Right pane (exact 50% split): serif title, subtitle, live auto-saving controls edge-to-edge (no footer buttons)
+            Item {
+                id: edRightPane
+                x: edLeftPane.width
+                y: 0
+                width: parent.width - edLeftPane.width
+                height: parent.height
+
+                Text {
+                    x: 24
+                    y: 22
+                    text: edModal.tpl ? edModal.tpl.name : "Component"
+                    color: "#F0F0EE"
+                    renderType: Text.QtRendering
+                    font.family: win.style.titleFontFamily
+                    font.pixelSize: 19
+                    font.letterSpacing: -0.2
+                }
+
+                Text {
+                    x: 24
+                    y: 46
+                    text: "Drag a component directly to sidebar"
+                    color: "#F0F0EE"
+                    opacity: 0.46
+                    renderType: Text.QtRendering
+                    font.family: win.style.bodyFontFamily
+                    font.pixelSize: 11
+                }
+
+                Flickable {
+                    id: edOptsFlick
+                    x: 0
+                    y: 76
+                    width: parent.width
+                    height: parent.height - 78
+                    contentWidth: width
+                    contentHeight: edOptsCol.implicitHeight + 18
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOff }
+
+                    component OptRow: PondListRow {
+                        id: optRow
+                        required property string label
+                        required property string valueLabel
+                        width: edOptsFlick.width - 48
+                        style: win.style
+                        rowHeight: 42
+                        rowRadius: 10
+                        bordered: false
+                        restFill: Qt.rgba(1, 1, 1, 0.055)
+                        hoverFill: Qt.rgba(1, 1, 1, 0.095)
+
+                        Text {
+                            x: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: optRow.label
+                            color: "#F0F0EE"
+                            opacity: 0.78
+                            renderType: Text.QtRendering
+                            font.family: win.style.bodyFontFamily
+                            font.weight: Font.Normal
+                            font.pixelSize: 12
+                        }
+
+                        Text {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: optRow.valueLabel
+                            color: "#F0F0EE"
+                            opacity: 0.92
+                            renderType: Text.QtRendering
+                            font.family: win.style.bodyFontFamily
+                            font.weight: Font.Medium
+                            font.pixelSize: 12
+                        }
+                    }
+
+                    Column {
+                        id: edOptsCol
+                        width: edOptsFlick.width
+                        spacing: 18
+
+                        // Non-essential Pond widget info summary
+                        Column {
+                            visible: edModal.isNativeWidget && !edModal.isEssential
+                            x: 24
+                            width: parent.width - 48
+                            spacing: 8
+
+                            Text {
+                                width: parent.width
+                                wrapMode: Text.WordWrap
+                                text: edModal.tpl ? edModal.tpl.subtitle : ""
+                                color: "#F0F0EE"
+                                opacity: 0.70
+                                renderType: Text.QtRendering
+                                font.family: win.style.bodyFontFamily
+                                font.pixelSize: 12
+                                lineHeight: 1.38
+                            }
+
+                            PondListRow {
+                                width: parent.width
+                                style: win.style
+                                rowHeight: 42
+                                rowRadius: 10
+                                bordered: false
+                                restFill: Qt.rgba(1, 1, 1, 0.055)
+                                clickable: false
+
+                                Text {
+                                    x: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Visibility"
+                                    color: "#F0F0EE"
+                                    opacity: 0.78
+                                    renderType: Text.QtRendering
+                                    font.family: win.style.bodyFontFamily
+                                    font.pixelSize: 12
+                                }
+
+                                Text {
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: (edModal.tpl && edModal.tpl.autoHide) ? "Auto-show when active" : "Always visible"
+                                    color: "#F0F0EE"
+                                    opacity: 0.88
+                                    renderType: Text.QtRendering
+                                    font.family: win.style.bodyFontFamily
+                                    font.weight: Font.Medium
+                                    font.pixelSize: 12
+                                }
+                            }
+
+                            PondListRow {
+                                width: parent.width
+                                style: win.style
+                                rowHeight: 42
+                                rowRadius: 10
+                                bordered: false
+                                restFill: Qt.rgba(1, 1, 1, 0.055)
+                                clickable: false
+
+                                Text {
+                                    x: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Status"
+                                    color: "#F0F0EE"
+                                    opacity: 0.78
+                                    renderType: Text.QtRendering
+                                    font.family: win.style.bodyFontFamily
+                                    font.pixelSize: 12
+                                }
+
+                                Text {
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: edModal.isEditingExisting ? "Placed on sidebar" : "Drag to sidebar"
+                                    color: edModal.isEditingExisting ? win.style.accent : "#F0F0EE"
+                                    opacity: edModal.isEditingExisting ? 1.0 : 0.65
+                                    renderType: Text.QtRendering
+                                    font.family: win.style.bodyFontFamily
+                                    font.weight: Font.Medium
+                                    font.pixelSize: 12
+                                }
+                            }
+                        }
+
+                        // Essentials: Clock options
+                        Column {
+                            visible: win.editingCustomType === "widget:PondClock"
+                            x: 24
+                            width: parent.width - 48
+                            spacing: 8
+
+                            Text {
+                                text: "Display"
+                                color: "#F0F0EE"
+                                opacity: 0.52
+                                renderType: Text.QtRendering
+                                font.family: win.style.bodyFontFamily
+                                font.pixelSize: 11
+                            }
+
+                            OptRow {
+                                label: "Time format"
+                                valueLabel: edModal.cfg.hour24 ? "24h" : "12h"
+                                onClicked: win.updateEditingConfigKey("hour24", !edModal.cfg.hour24)
+                            }
+
+                            OptRow {
+                                label: "Battery bar"
+                                valueLabel: (edModal.cfg.showBatteryStrip !== false) ? "On" : "Off"
+                                onClicked: win.updateEditingConfigKey("showBatteryStrip", !(edModal.cfg.showBatteryStrip !== false))
+                            }
+                        }
+
+                        // Essentials: Minimap options
+                        Column {
+                            visible: win.editingCustomType === "widget:PondMinimap"
+                            x: 24
+                            width: parent.width - 48
+                            spacing: 8
+
+                            Text {
+                                text: "Workspaces & Apps"
+                                color: "#F0F0EE"
+                                opacity: 0.52
+                                renderType: Text.QtRendering
+                                font.family: win.style.bodyFontFamily
+                                font.pixelSize: 11
+                            }
+
+                            OptRow {
+                                readonly property int curRows: Math.max(2, Math.min(5, Math.round(Number(edModal.cfg.minimumRows || 3))))
+                                label: "Minimum rows"
+                                valueLabel: String(curRows)
+                                onClicked: {
+                                    const nextRows = curRows >= 5 ? 2 : (curRows + 1)
+                                    win.updateEditingConfigKey("minimumRows", nextRows)
+                                }
+                            }
+
+                            OptRow {
+                                label: "Group windows"
+                                valueLabel: (edModal.cfg.grouping !== false) ? "On" : "Off"
+                                onClicked: win.updateEditingConfigKey("grouping", !(edModal.cfg.grouping !== false))
+                            }
+
+                            OptRow {
+                                label: "Pinned apps"
+                                valueLabel: (edModal.cfg.pinnedAppsEnabled !== false) ? "On" : "Off"
+                                onClicked: win.updateEditingConfigKey("pinnedAppsEnabled", !(edModal.cfg.pinnedAppsEnabled !== false))
+                            }
+                        }
+
+                        // Essentials: Media options
+                        Column {
+                            visible: win.editingCustomType === "widget:PondMedia"
+                            x: 24
+                            width: parent.width - 48
+                            spacing: 8
+
+                            Text {
+                                text: "Display"
+                                color: "#F0F0EE"
+                                opacity: 0.52
+                                renderType: Text.QtRendering
+                                font.family: win.style.bodyFontFamily
+                                font.pixelSize: 11
+                            }
+
+                            OptRow {
+                                label: "Hide when idle"
+                                valueLabel: (edModal.cfg.hideEmpty !== false) ? "On" : "Off"
+                                onClicked: win.updateEditingConfigKey("hideEmpty", !(edModal.cfg.hideEmpty !== false))
+                            }
+                        }
+
+                        // Essentials: Notifications options
+                        Column {
+                            visible: win.editingCustomType === "widget:PondNotifications"
+                            x: 24
+                            width: parent.width - 48
+                            spacing: 8
+
+                            Text {
+                                text: "Display"
+                                color: "#F0F0EE"
+                                opacity: 0.52
+                                renderType: Text.QtRendering
+                                font.family: win.style.bodyFontFamily
+                                font.pixelSize: 11
+                            }
+
+                            OptRow {
+                                label: "Inline popup banner"
+                                valueLabel: (edModal.cfg.inlinePreviewEnabled !== false) ? "On" : "Off"
+                                onClicked: win.updateEditingConfigKey("inlinePreviewEnabled", !(edModal.cfg.inlinePreviewEnabled !== false))
+                            }
+                        }
+
+                        // Essentials: Controls options
+                        Column {
+                            visible: win.editingCustomType === "widget:PondControls"
+                            x: 24
+                            width: parent.width - 48
+                            spacing: 8
+
+                            Text {
+                                text: "Controls"
+                                color: "#F0F0EE"
+                                opacity: 0.52
+                                renderType: Text.QtRendering
+                                font.family: win.style.bodyFontFamily
+                                font.pixelSize: 11
+                            }
+
+                            OptRow {
+                                label: "Wi-Fi speed on hover"
+                                valueLabel: (edModal.cfg.wifiHoverEnabled !== false) ? "On" : "Off"
+                                onClicked: win.updateEditingConfigKey("wifiHoverEnabled", !(edModal.cfg.wifiHoverEnabled !== false))
+                            }
+
+                            OptRow {
+                                label: "Volume slider on hover"
+                                valueLabel: (edModal.cfg.soundHoverEnabled !== false) ? "On" : "Off"
+                                onClicked: win.updateEditingConfigKey("soundHoverEnabled", !(edModal.cfg.soundHoverEnabled !== false))
+                            }
+
+                            OptRow {
+                                label: "Show OSD bar"
+                                valueLabel: (edModal.cfg.osdEnabled !== false) ? "On" : "Off"
+                                onClicked: win.updateEditingConfigKey("osdEnabled", !(edModal.cfg.osdEnabled !== false))
+                            }
+                        }
+
+                        // Colour swatch selector (horizontal edge-bleed strip matching design 1:1)
+                        Column {
+                            visible: !edModal.isNativeWidget
+                            width: parent.width
+                            spacing: 8
+
+                            Text {
+                                x: 24
+                                text: "Colour"
+                                color: "#F0F0EE"
+                                opacity: 0.52
+                                renderType: Text.QtRendering
+                                font.family: win.style.bodyFontFamily
+                                font.pixelSize: 11
+                            }
+
+                            Flickable {
+                                id: swatchFlick
+                                x: 24
+                                width: parent.width - 24
+                                height: 58
+                                contentWidth: swatchRow.implicitWidth + 16
+                                contentHeight: 58
+                                flickableDirection: Flickable.HorizontalFlick
+                                boundsBehavior: Flickable.StopAtBounds
+                                clip: true
+
+                                WheelHandler {
+                                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                    onWheel: event => {
+                                        const delta = event.angleDelta.y !== 0 ? -event.angleDelta.y : -event.angleDelta.x
+                                        const maxX = Math.max(0, swatchFlick.contentWidth - swatchFlick.width)
+                                        swatchFlick.contentX = Math.max(0, Math.min(maxX, swatchFlick.contentX + delta * 0.45))
+                                    }
+                                }
+
+                                Row {
+                                    id: swatchRow
+                                    spacing: 8
+
+                                    Repeater {
+                                        model: customCatalog.colorPresets
+
+                                        delegate: Rectangle {
+                                            id: swBtn
+                                            required property var modelData
+                                            readonly property bool selected: (edModal.cfg.color || "white") === modelData.id
+
+                                            width: 56
+                                            height: 56
+                                            radius: 13
+                                            color: selected
+                                                ? Qt.rgba(1, 1, 1, 0.11)
+                                                : (swMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.085) : Qt.rgba(1, 1, 1, 0.055))
+                                            border.width: selected ? 1 : 0
+                                            border.color: Qt.rgba(1, 1, 1, 0.18)
+                                            antialiasing: true
+
+                                            Behavior on color { ColorAnimation { duration: 110; easing.type: Easing.OutCubic } }
+
+                                            Rectangle {
+                                                anchors.centerIn: parent
+                                                width: 34
+                                                height: 34
+                                                radius: 17
+                                                color: "transparent"
+                                                border.width: 3.5
+                                                border.color: swBtn.modelData.ring
+                                                antialiasing: true
+                                            }
+
+                                            MouseArea {
+                                                id: swMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: win.updateEditingConfigKey("color", swBtn.modelData.id)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Second hand section (Chronograph, Aura Ring, Bauhaus Dial)
+                        Column {
+                            visible: win.editingCustomType === "chronograph" || win.editingCustomType === "modernRing" || win.editingCustomType === "classicAnalog"
+                            x: 24
+                            width: parent.width - 48
+                            spacing: 8
+
+                            Text {
+                                text: "Second hand"
+                                color: "#F0F0EE"
+                                opacity: 0.52
+                                renderType: Text.QtRendering
+                                font.family: win.style.bodyFontFamily
+                                font.pixelSize: 11
+                            }
+
+                            OptRow {
+                                label: "Show second hand"
+                                valueLabel: (edModal.cfg.showSecondHand !== false) ? "On" : "Off"
+                                onClicked: win.updateEditingConfigKey("showSecondHand", !(edModal.cfg.showSecondHand !== false))
+                            }
+
+                            OptRow {
+                                label: "Movement"
+                                valueLabel: (edModal.cfg.movement || "tick") === "sweep" ? "Sweep" : "Tick"
+                                onClicked: win.updateEditingConfigKey("movement", (edModal.cfg.movement || "tick") === "sweep" ? "tick" : "sweep")
+                            }
+                        }
+
+                        // Time format & motion (Orbit Digital, Baroque Rabbit, Sacred Geometry)
+                        Column {
+                            visible: win.editingCustomType === "minimalDial" || win.editingCustomType === "rabbitClock" || win.editingCustomType === "geometricClock"
+                            x: 24
+                            width: parent.width - 48
+                            spacing: 8
+
+                            Text {
+                                text: "Display"
+                                color: "#F0F0EE"
+                                opacity: 0.52
+                                renderType: Text.QtRendering
+                                font.family: win.style.bodyFontFamily
+                                font.pixelSize: 11
+                            }
+
+                            OptRow {
+                                label: "Time format"
+                                valueLabel: edModal.cfg.hour24 ? "24h" : "12h"
+                                onClicked: win.updateEditingConfigKey("hour24", !edModal.cfg.hour24)
+                            }
+
+                            OptRow {
+                                visible: win.editingCustomType === "geometricClock"
+                                label: "Rotation"
+                                valueLabel: (edModal.cfg.movement || "sweep") === "sweep" ? "Smooth" : "Tick"
+                                onClicked: win.updateEditingConfigKey("movement", (edModal.cfg.movement || "sweep") === "sweep" ? "tick" : "sweep")
+                            }
+                        }
+
+                        // Chronograph 3 Dials section
+                        Column {
+                            visible: win.editingCustomType === "chronograph"
+                            x: 24
+                            width: parent.width - 48
+                            spacing: 8
+
+                            Text {
+                                text: "Dials"
+                                color: "#F0F0EE"
+                                opacity: 0.52
+                                renderType: Text.QtRendering
+                                font.family: win.style.bodyFontFamily
+                                font.pixelSize: 11
+                            }
+
+                            OptRow {
+                                label: "Left"
+                                valueLabel: customCatalog.optionLabel(customCatalog.metricOptions, edModal.cfg.dialLeft || "gpu")
+                                onClicked: win.updateEditingConfigKey("dialLeft", customCatalog.nextOptionId(customCatalog.metricOptions, edModal.cfg.dialLeft || "gpu"))
+                            }
+
+                            OptRow {
+                                label: "Right"
+                                valueLabel: customCatalog.optionLabel(customCatalog.metricOptions, edModal.cfg.dialRight || "cpu")
+                                onClicked: win.updateEditingConfigKey("dialRight", customCatalog.nextOptionId(customCatalog.metricOptions, edModal.cfg.dialRight || "cpu"))
+                            }
+
+                            OptRow {
+                                label: "Bottom"
+                                valueLabel: customCatalog.optionLabel(customCatalog.metricOptions, edModal.cfg.dialBottom || "ram")
+                                onClicked: win.updateEditingConfigKey("dialBottom", customCatalog.nextOptionId(customCatalog.metricOptions, edModal.cfg.dialBottom || "ram"))
+                            }
+                        }
+
+                        // Single Metric section
+                        Column {
+                            visible: win.editingCustomType === "gpuRadar" || win.editingCustomType === "pillBar" || win.editingCustomType === "loopProgress" || win.editingCustomType === "vineMetric" || win.editingCustomType === "minimalDial"
+                            x: 24
+                            width: parent.width - 48
+                            spacing: 8
+
+                            Text {
+                                text: "Data source"
+                                color: "#F0F0EE"
+                                opacity: 0.52
+                                renderType: Text.QtRendering
+                                font.family: win.style.bodyFontFamily
+                                font.pixelSize: 11
+                            }
+
+                            OptRow {
+                                label: "Metric"
+                                valueLabel: customCatalog.optionLabel(customCatalog.utilityMetrics, edModal.cfg.metric || "gpu")
+                                onClicked: win.updateEditingConfigKey("metric", customCatalog.nextOptionId(customCatalog.utilityMetrics, edModal.cfg.metric || "gpu"))
+                            }
+                        }
+
+                        // Dual Pipe Slots section
+                        Column {
+                            visible: win.editingCustomType === "pipeCross" || win.editingCustomType === "pipeLoop"
+                            x: 24
+                            width: parent.width - 48
+                            spacing: 8
+
+                            Text {
+                                text: "Pipe metrics"
+                                color: "#F0F0EE"
+                                opacity: 0.52
+                                renderType: Text.QtRendering
+                                font.family: win.style.bodyFontFamily
+                                font.pixelSize: 11
+                            }
+
+                            OptRow {
+                                label: "Left pipe"
+                                valueLabel: customCatalog.optionLabel(customCatalog.utilityMetrics, edModal.cfg.slot1 || "cpu")
+                                onClicked: win.updateEditingConfigKey("slot1", customCatalog.nextOptionId(customCatalog.utilityMetrics, edModal.cfg.slot1 || "cpu"))
+                            }
+
+                            OptRow {
+                                label: "Right pipe"
+                                valueLabel: customCatalog.optionLabel(customCatalog.utilityMetrics, edModal.cfg.slot2 || "gpu")
+                                onClicked: win.updateEditingConfigKey("slot2", customCatalog.nextOptionId(customCatalog.utilityMetrics, edModal.cfg.slot2 || "gpu"))
+                            }
+                        }
+
+                        // Trio Slots section
+                        Column {
+                            visible: win.editingCustomType === "miniGauges" || win.editingCustomType === "isoCubes"
+                            x: 24
+                            width: parent.width - 48
+                            spacing: 8
+
+                            Text {
+                                text: "Metrics"
+                                color: "#F0F0EE"
+                                opacity: 0.52
+                                renderType: Text.QtRendering
+                                font.family: win.style.bodyFontFamily
+                                font.pixelSize: 11
+                            }
+
+                            OptRow {
+                                label: "Left"
+                                valueLabel: customCatalog.optionLabel(customCatalog.utilityMetrics, edModal.cfg.slot1 || "cpu")
+                                onClicked: win.updateEditingConfigKey("slot1", customCatalog.nextOptionId(customCatalog.utilityMetrics, edModal.cfg.slot1 || "cpu"))
+                            }
+
+                            OptRow {
+                                label: "Center"
+                                valueLabel: customCatalog.optionLabel(customCatalog.utilityMetrics, edModal.cfg.slot2 || "gpu")
+                                onClicked: win.updateEditingConfigKey("slot2", customCatalog.nextOptionId(customCatalog.utilityMetrics, edModal.cfg.slot2 || "gpu"))
+                            }
+
+                            OptRow {
+                                label: "Right"
+                                valueLabel: customCatalog.optionLabel(customCatalog.utilityMetrics, edModal.cfg.slot3 || "ram")
+                                onClicked: win.updateEditingConfigKey("slot3", customCatalog.nextOptionId(customCatalog.utilityMetrics, edModal.cfg.slot3 || "ram"))
+                            }
+
+                            OptRow {
+                                visible: win.editingCustomType === "miniGauges"
+                                label: "Show numbers"
+                                valueLabel: edModal.cfg.showNumbers ? "On" : "Off"
+                                onClicked: win.updateEditingConfigKey("showNumbers", !edModal.cfg.showNumbers)
+                            }
+                        }
+
+                        // Compact mode visibility option
+                        Column {
+                            visible: !edModal.isNativeWidget || edModal.isEssential
+                            x: 24
+                            width: parent.width - 48
+                            spacing: 8
+
+                            Text {
+                                text: "Sidebar mode"
+                                color: "#F0F0EE"
+                                opacity: 0.52
+                                renderType: Text.QtRendering
+                                font.family: win.style.bodyFontFamily
+                                font.pixelSize: 11
+                            }
+
+                            OptRow {
+                                label: "Show in compact mode"
+                                valueLabel: (edModal.cfg.showInCompact !== false) ? "On" : "Off"
+                                onClicked: win.updateEditingConfigKey("showInCompact", !(edModal.cfg.showInCompact !== false))
+                            }
+                        }
+                    }
+                }
+
+                PondScrollBar {
+                    style: win.style
+                    flickable: edOptsFlick
+                    verticalInset: 76
+                    height: Math.max(0, edOptsFlick.height)
+                }
+            }
+
+            // Preserve top-right close button only
+            PondCloseButton {
+                style: win.style
+                x: parent.width - 20
+                y: -13
+                z: 15
+                accessibleLabel: "Close component editor"
+                onClicked: {
+                    win.editingInstanceId = ""
+                    win.activePage = "customize"
+                }
             }
         }
     }

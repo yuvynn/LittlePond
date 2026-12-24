@@ -37,13 +37,21 @@ Item {
     readonly property real heightProgress: style.collapseHeight(collapseProgress)
     readonly property bool empty: center.notifications.length === 0
 
+    readonly property var essEntry: ("essentialConfigMap" in bar && bar.essentialConfigMap && ("PondNotifications" in bar.essentialConfigMap))
+        ? bar.essentialConfigMap.PondNotifications : null
+    readonly property var essCfg: essEntry ? essEntry.config : null
+    readonly property bool isEnabledOnBar: essEntry ? !!essEntry.present : true
+    readonly property bool inlinePreviewCfg: (essCfg && ("inlinePreviewEnabled" in essCfg)) ? !!essCfg.inlinePreviewEnabled : true
+    readonly property bool showInCompactCfg: (essCfg && ("showInCompact" in essCfg)) ? (essCfg.showInCompact !== false) : true
+    readonly property bool beingDragged: ("customDragMovingId" in bar) && bar.customDragMovingId === "ess_PondNotifications"
+
     // Inline transient notification banner state (matching notifications/SidebarCard.qml)
     property bool notifInitialized: false
     property var knownIds: ({})
     property var transientItem: null
     property bool transientActive: false
     property real transientProgress: transientActive && transientItem !== null && !popup.visible ? 1 : 0
-    readonly property real inlineAmount: transientProgress * (1 - heightProgress)
+    readonly property real inlineAmount: inlinePreviewCfg ? (transientProgress * (1 - heightProgress)) : 0
     readonly property real previewOpacity: inlineAmount >= 0.54 ? 1 : 0
 
     Behavior on transientProgress {
@@ -135,7 +143,7 @@ Item {
     }
 
     function openCenterPopup() {
-        if (popup.visible)
+        if (!isEnabledOnBar || popup.visible)
             return
         now = Date.now()
         center.refresh()
@@ -157,10 +165,14 @@ Item {
         openCenterPopup()
     }
 
+    readonly property real baseBarHeight: style.lerp(48, showInCompactCfg ? 48 : 0, heightProgress)
     implicitWidth: cardWidth
-    implicitHeight: 48 + (47 + previewCard.height - 48) * inlineAmount
+    implicitHeight: isEnabledOnBar ? (baseBarHeight + (47 + previewCard.height - 48) * inlineAmount) : 0
     width: implicitWidth
     height: implicitHeight
+    visible: isEnabledOnBar && height > 0.5
+    enabled: isEnabledOnBar
+    opacity: beingDragged ? 0 : (showInCompactCfg ? 1 : (1 - heightProgress))
 
     Component.onDestruction: popup.hide()
 

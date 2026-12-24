@@ -152,7 +152,7 @@ BackdropPopup {
             width: parent.width - popup.style.panelPadding * 2
             height: Math.max(80, footerBar.y - y - 8)
             clip: true
-            spacing: 10
+            spacing: 12
             boundsBehavior: Flickable.StopAtBounds
             model: popup.lyricsWidget.lines
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOff }
@@ -219,7 +219,7 @@ BackdropPopup {
                     opacity: lineHover.hovered && popup.lyricsWidget.canSeek ? 0.85 : (lineItem.isPast ? 0.42 : 0.56)
                     font.family: popup.style.bodyFontFamily
                     font.weight: Font.Normal
-                    font.pixelSize: popup.style.fontBody
+                    font.pixelSize: Math.round(popup.style.fontBody * 1.5)
 
                     Behavior on opacity {
                         NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
@@ -247,7 +247,7 @@ BackdropPopup {
                                 opacity: 0.34
                                 font.family: popup.style.bodyFontFamily
                                 font.weight: Font.Bold
-                                font.pixelSize: popup.style.fontBody
+                                font.pixelSize: Math.round(popup.style.fontBody * 1.5)
                             }
                         }
                     }
@@ -277,7 +277,7 @@ BackdropPopup {
                                 opacity: popup.lyricsWidget.wordFadeOpacity(modelData) * 0.98
                                 font.family: popup.style.bodyFontFamily
                                 font.weight: Font.Bold
-                                font.pixelSize: popup.style.fontBody
+                                font.pixelSize: Math.round(popup.style.fontBody * 1.5)
                             }
                         }
                     }
