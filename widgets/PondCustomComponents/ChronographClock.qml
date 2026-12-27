@@ -103,12 +103,12 @@ Item {
             if (!root.compact) {
                 // Hollow outer bezel ring ONLY (inner center remains transparent showing frosted card!)
                 const innerR = r * 0.715
+                const ringMidR = (r + innerR) * 0.5
                 ctx.beginPath()
-                ctx.arc(cx, cy, r, 0, Math.PI * 2, false)
-                ctx.arc(cx, cy, innerR, 0, Math.PI * 2, true)
-                ctx.closePath()
-                ctx.fillStyle = bezelFill
-                ctx.fill()
+                ctx.arc(cx, cy, ringMidR, 0, Math.PI * 2)
+                ctx.lineWidth = r - innerR
+                ctx.strokeStyle = bezelFill
+                ctx.stroke()
 
                 // Crisp serif Roman numerals with exact orientation from design
                 const romans = [

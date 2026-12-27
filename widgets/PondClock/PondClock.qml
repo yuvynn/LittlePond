@@ -773,7 +773,8 @@ Item {
                 style: pondClock.style
                 variant: "compact"
                 iconSize: 14
-                tinted: false
+                tinted: true
+                iconTint: pondClock.style.text
                 restIconOpacity: 1.0
                 visible: !calendarPopup.isCurrentMonth
                 iconSource: Qt.resolvedUrl("../PondShared/assets/navigation/return.svg")
@@ -794,7 +795,8 @@ Item {
                     style: pondClock.style
                     variant: "compact"
                     iconSize: 24
-                    tinted: false
+                    tinted: true
+                    iconTint: pondClock.style.text
                     restIconOpacity: 1.0
                     iconSource: Qt.resolvedUrl(`../PondShared/assets/navigation/${navBtn.modelData.icon}`)
                     onClicked: calendarPopup.showMonth(navBtn.modelData.offset)
@@ -865,7 +867,7 @@ Item {
                     Text {
                         anchors.centerIn: parent
                         text: dayCell.modelData.getDate()
-                        color: dayCell.isCurrDay ? "#643957" : pondClock.style.text
+                        color: dayCell.isCurrDay ? pondClock.style.accentText : pondClock.style.text
                         opacity: dayCell.inMonth ? 1 : 0.30
                         font.family: pondClock.style.bodyFontFamily
                         font.weight: Font.Normal

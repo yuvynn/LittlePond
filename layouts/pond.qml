@@ -2,6 +2,7 @@ import QtQuick
 import Yasb
 import Yasb.Bar
 import "../widgets/PondShared"
+import "../widgets/PondShared/WinAccent"
 import "../widgets/PondCustomComponents"
 
 // PondOS floating card-stack sidebar layout for YASB 3.0.
@@ -17,14 +18,34 @@ Bar {
         return m ? Number(m[1]) <= 64 : false
     }
 
+    function readSavedWindScheme(): string {
+        const raw = pondData.read("pond-wind-mode.txt")
+        const m = raw ? raw.trim().toLowerCase() : ""
+        if (m === "auto" || m === "dark" || m === "light")
+            return m
+        return "auto"
+    }
+
+    function effectiveWindTheme(scheme: string): string {
+        if (scheme === "light")
+            return "wind-light"
+        if (scheme === "dark")
+            return "wind"
+        return winTheme.dark ? "wind" : "wind-light"
+    }
+
     function readSavedPondTheme(): string {
         const raw = pondData.read("pond-theme.txt")
         const key = raw ? raw.trim().toLowerCase() : ""
+        if (key === "wind" || key === "wind-light")
+            return effectiveWindTheme(readSavedWindScheme())
         if (["north", "hazel", "wisteria", "daylight", "unthemed"].includes(key))
             return key
         const cfg = FileStore.read(FileStore.resolve("config.yaml"))
         const m = cfg ? cfg.match(/^\s*theme:\s*(\S+)/m) : null
         const cfgTheme = m ? m[1].trim().toLowerCase() : ""
+        if (cfgTheme === "wind" || cfgTheme === "wind-light")
+            return effectiveWindTheme(readSavedWindScheme())
         if (["north", "hazel", "wisteria", "daylight", "unthemed"].includes(cfgTheme))
             return cfgTheme
         return "north"
@@ -53,8 +74,49 @@ Bar {
     property bool collapsed: readConfiguredCollapsed()
     property real collapseProgress: collapsed ? 1 : 0
     property string activePopup: ""
+    property string windColorScheme: readSavedWindScheme()
     property string activePondTheme: readSavedPondTheme()
     property bool sawLowBatteryBlurLoss: false
+
+    WindowsTheme {
+        id: winTheme
+        onDarkChanged: {
+            if ((pondBar.activePondTheme === "wind" || pondBar.activePondTheme === "wind-light")
+                && pondBar.windColorScheme === "auto") {
+                pondBar.activePondTheme = pondBar.effectiveWindTheme("auto")
+            }
+            pondBar.refreshWindowsAccent()
+        }
+    }
+
+    Process {
+        id: winAccentProc
+        format: "json"
+        command: [
+            "powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
+            "try { $b=(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent' -Name AccentPalette -ErrorAction Stop).AccentPalette; $h={param($idx) '#{0:X2}{1:X2}{2:X2}' -f $b[$idx*4],$b[$idx*4+1],$b[$idx*4+2]}; @{ dark=(& $h 1); base=(& $h 3); light=(& $h 4) } | ConvertTo-Json -Compress } catch { '{\"dark\":\"#94B5AF\",\"base\":\"#486860\",\"light\":\"#3D5A52\"}' }"
+        ]
+        onFinished: {
+            const d = winAccentProc.data
+            if (d && d.dark && d.light) {
+                WinAccentState.accentDark = d.dark
+                WinAccentState.accentLight = d.light
+                WinAccentState.accentBase = d.base || d.light
+            }
+        }
+    }
+
+    function refreshWindowsAccent() {
+        if (!winAccentProc.running)
+            winAccentProc.run()
+    }
+
+    Timer {
+        interval: 6000
+        running: pondBar.activePondTheme === "wind" || pondBar.activePondTheme === "wind-light"
+        repeat: true
+        onTriggered: pondBar.refreshWindowsAccent()
+    }
     property bool recordingKeybind: false
 
     readonly property var defaultKeybinds: ({
@@ -236,7 +298,7 @@ Bar {
     }
 
     function _loadCatalog() {
-        const comp = Qt.createComponent(Qt.resolvedUrl("../widgets/PondCustomComponents/CustomCatalog.qml?rev=20261224_02"))
+        const comp = Qt.createComponent(Qt.resolvedUrl("../widgets/PondCustomComponents/CustomCatalog.qml?rev=20261225_01"))
         if (comp.status === Component.Ready)
             return comp.createObject(pondBar)
         return fallbackCatalog
@@ -840,13 +902,13 @@ Bar {
     }
 
     function recomputeCustomLayout() {
-        if (topSlot) {
-            topSlot.clip = false
-            if (topSlot.content) topSlot.content.clip = false
+        if (leftSlot) {
+            leftSlot.clip = false
+            if (leftSlot.content) leftSlot.content.clip = false
         }
-        if (bottomSlot) {
-            bottomSlot.clip = false
-            if (bottomSlot.content) bottomSlot.content.clip = false
+        if (rightSlot) {
+            rightSlot.clip = false
+            if (rightSlot.content) rightSlot.content.clip = false
         }
 
         _wireEssentialWidgets()
@@ -944,14 +1006,14 @@ Bar {
     }
 
     Connections {
-        target: pondBar.topSlot && pondBar.topSlot.content ? pondBar.topSlot.content : null
+        target: pondBar.leftSlot && pondBar.leftSlot.content ? pondBar.leftSlot.content : null
         ignoreUnknownSignals: true
         function onHeightChanged() { pondBar.scheduleCustomLayout() }
         function onChildrenChanged() { Qt.callLater(pondBar._wireEssentialWidgets); pondBar.scheduleCustomLayout() }
     }
 
     Connections {
-        target: pondBar.bottomSlot && pondBar.bottomSlot.content ? pondBar.bottomSlot.content : null
+        target: pondBar.rightSlot && pondBar.rightSlot.content ? pondBar.rightSlot.content : null
         ignoreUnknownSignals: true
         function onHeightChanged() { pondBar.scheduleCustomLayout() }
         function onChildrenChanged() { Qt.callLater(pondBar._wireEssentialWidgets); pondBar.scheduleCustomLayout() }
@@ -1008,7 +1070,7 @@ Bar {
                     id: ccViewLoader
                     width: parent.width
                     Component.onCompleted: {
-                        setSource(Qt.resolvedUrl("../widgets/PondCustomComponents/CustomComponentView.qml?rev=20261224_02"), {
+                        setSource(Qt.resolvedUrl("../widgets/PondCustomComponents/CustomComponentView.qml?rev=20261225_01"), {
                             bar: pondBar,
                             style: barPondStyle,
                             telemetry: barCustomTelemetry,
@@ -1168,7 +1230,7 @@ Bar {
             return
         const safeCfg = cfgPath.replace(/'/g, "''")
         const safeName = wName.replace(/'/g, "''")
-        const ps = `$p='${safeCfg}'; $w='${safeName}'; $c=[IO.File]::ReadAllText($p); if ($c -notmatch ('(?m)^\\s*-\\s*' + [regex]::Escape($w) + '\\s*$')) { $u=[regex]::Replace($c,'(?m)^(\\s*top:\\s*\\r?\\n)',('$1        - ' + $w + [Environment]::NewLine)); [IO.File]::WriteAllText($p,$u,(New-Object Text.UTF8Encoding $false)) }`
+        const ps = `$p='${safeCfg}'; $w='${safeName}'; $c=[IO.File]::ReadAllText($p); if ($c -notmatch ('(?m)^\\s*-\\s*' + [regex]::Escape($w) + '\\s*$')) { $u=[regex]::Replace($c,'(?m)^(\\s*(?:left|top):\\s*\\r?\\n)',('$1        - ' + $w + [Environment]::NewLine)); [IO.File]::WriteAllText($p,$u,(New-Object Text.UTF8Encoding $false)) }`
         if (widgetCfgProc.running)
             widgetCfgProc.kill()
         widgetCfgProc.command = ["powershell.exe", "-NoProfile", "-Command", ps]
@@ -1241,7 +1303,7 @@ Bar {
     }
 
     Connections {
-        target: pondBar.topSlot ? pondBar.topSlot.content : null
+        target: pondBar.leftSlot ? pondBar.leftSlot.content : null
         ignoreUnknownSignals: true
         function onChildrenChanged() { Qt.callLater(pondBar.syncSlotWidgetLoaders) }
     }
@@ -1251,7 +1313,7 @@ Bar {
         function onChildrenChanged() { Qt.callLater(pondBar.syncSlotWidgetLoaders) }
     }
     Connections {
-        target: pondBar.bottomSlot ? pondBar.bottomSlot.content : null
+        target: pondBar.rightSlot ? pondBar.rightSlot.content : null
         ignoreUnknownSignals: true
         function onChildrenChanged() { Qt.callLater(pondBar.syncSlotWidgetLoaders) }
     }
@@ -1541,18 +1603,43 @@ Bar {
         } else {
             commitThicknessTimer.stop()
             collapsed = false
-            writeBarThickness(164)
+            writeBarThickness(172)
         }
     }
 
     function setPondTheme(themeKey: string) {
-        if (!["north", "hazel", "wisteria", "daylight", "unthemed"].includes(themeKey))
+        if (!["north", "hazel", "wisteria", "daylight", "unthemed", "wind", "wind-light"].includes(themeKey))
             return
+        if (themeKey === "wind") {
+            const resolved = effectiveWindTheme(windColorScheme)
+            activePondTheme = resolved
+            pondData.write("pond-theme.txt", "wind")
+            return
+        }
+        if (themeKey === "wind-light") {
+            windColorScheme = "light"
+            pondData.write("pond-wind-mode.txt", "light")
+            activePondTheme = "wind-light"
+            pondData.write("pond-theme.txt", "wind")
+            return
+        }
         activePondTheme = themeKey
         pondData.write("pond-theme.txt", themeKey)
     }
 
+    function setWindColorScheme(scheme: string) {
+        if (scheme !== "auto" && scheme !== "dark" && scheme !== "light")
+            return
+        windColorScheme = scheme
+        pondData.write("pond-wind-mode.txt", scheme)
+        if (activePondTheme === "wind" || activePondTheme === "wind-light") {
+            activePondTheme = effectiveWindTheme(scheme)
+            pondData.write("pond-theme.txt", "wind")
+        }
+    }
+
     Component.onCompleted: {
+        refreshWindowsAccent()
         essentialConfigMap = _buildEssentialMap(customComponents)
         _wireEssentialWidgets()
         recomputeCustomLayout()
@@ -1679,7 +1766,7 @@ Bar {
     Timer {
         id: commitThicknessTimer
         interval: 260
-        onTriggered: pondBar.writeBarThickness(pondBar.collapsed ? 48 : 164)
+        onTriggered: pondBar.writeBarThickness(pondBar.collapsed ? 64 : 172)
     }
 
     function openPopup(name: string) {
@@ -1758,9 +1845,10 @@ Bar {
             const ch = Math.round(item.height)
             if (cw <= 0 || ch <= 0)
                 continue
+            const cpos = item.mapToItem(pondBar, 0, 0)
             shapes.push({
-                x: Math.round(item.x),
-                y: Math.round(item.y),
+                x: Math.round(cpos.x),
+                y: Math.round(cpos.y),
                 width: cw,
                 height: ch,
                 radius: Math.round(barPondStyle.lerp(barPondStyle.cardExpandedRadius, barPondStyle.cardRadius, barPondStyle.collapseWidth(pondBar.collapseProgress)))
@@ -1808,12 +1896,14 @@ Bar {
     border.width: 0
     radius: 0
     padding: 0
+    leftPadding: 8
+    rightPadding: 8
     spacing: 6
 
-    // Keep top/center/bottom slots sized tightly so bottom controls stay pinned at the bottom.
-    topSlot.stretch: false
+    // Keep start/center/end slots sized tightly so bottom controls stay pinned at the bottom.
+    leftSlot.stretch: false
     centerSlot.stretch: true
-    bottomSlot.stretch: false
+    rightSlot.stretch: false
 
     contextMenu: Component {
         Window {

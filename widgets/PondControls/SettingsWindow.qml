@@ -8,6 +8,7 @@ import QtQuick.Shapes
 import Yasb
 import Yasb.Themes
 import "../PondShared"
+import "../PondShared/WinAccent"
 import "../PondCustomComponents"
 
 // Full-screen PondOS Settings & Power Session Overlay.
@@ -227,7 +228,7 @@ Window {
             themeSelectorCallback(themeKey)
             return
         }
-        if (!["north", "hazel", "wisteria", "daylight", "unthemed"].includes(themeKey))
+        if (!["north", "hazel", "wisteria", "daylight", "unthemed", "wind", "wind-light"].includes(themeKey))
             return
         const cfgPath = FileStore.resolve("config.yaml")
         if (!cfgPath)
@@ -269,7 +270,7 @@ Window {
     readonly property var customCatalog: _loadCatalog()
 
     function _loadCatalog() {
-        const comp = Qt.createComponent(Qt.resolvedUrl("../PondCustomComponents/CustomCatalog.qml?rev=20261224_02"))
+        const comp = Qt.createComponent(Qt.resolvedUrl("../PondCustomComponents/CustomCatalog.qml?rev=20261225_01"))
         if (comp.status === Component.Ready)
             return comp.createObject(win)
         return fallbackCatalog
@@ -283,7 +284,7 @@ Window {
         property var config: ({})
         property bool previewMode: true
         Component.onCompleted: {
-            setSource(Qt.resolvedUrl("../PondCustomComponents/CustomComponentView.qml?rev=20261224_02"), {
+            setSource(Qt.resolvedUrl("../PondCustomComponents/CustomComponentView.qml?rev=20261225_01"), {
                 style: lpv.style,
                 telemetry: lpv.telemetry,
                 componentType: lpv.componentType,
@@ -1445,16 +1446,27 @@ Window {
 
         Item {
             id: appModal
+            readonly property string dialThemeKey: (win.style.pondName === "wind-light") ? "wind" : win.style.pondName
+            readonly property string windScheme: (win.barController && "windColorScheme" in win.barController)
+                ? win.barController.windColorScheme : "auto"
+            readonly property bool isWindSelected: dialThemeKey === "wind"
+            readonly property int extraRowsH: isWindSelected ? 54 : 0
+
             implicitWidth: 580
-            implicitHeight: Math.min(520, Math.max(420, win.height - 70))
+            implicitHeight: Math.min(520 + extraRowsH, Math.max(420, win.height - 40))
             scale: Math.min(1, (win.width - 60) / implicitWidth)
 
+            readonly property color windNodeColor: win.style.isLight ? WinAccentState.accentLight : WinAccentState.accentDark
+            readonly property color windNodeContrast: WinAccentState.contrastOn(windNodeColor)
+
+            // 6-vertex hexagonal arrangement around center (270, 143) with radius 96, node size 76x76
             readonly property var themeButtons: [
-                { key: "north", label: "North", x: 227, y: 2, turn: 0, hoverFill: Qt.alpha("#B4C7E8", 0.30), hoverGlyph: "#B4C7E8", activeFill: "#B4C7E8", activeGlyph: "#2F465C", labelColor: "#B4C7E8" },
-                { key: "daylight", label: "Daylight", x: 129, y: 101, turn: 0, hoverFill: "transparent", hoverGlyph: "#F5E4C8", activeFill: "transparent", activeGlyph: "#FFF2DD", labelColor: "" },
-                { key: "unthemed", label: "Unthemed", x: 227, y: 101, turn: 90, hoverFill: "#4C4C4C", hoverGlyph: "#FFFFFF", activeFill: Qt.rgba(1, 1, 1, 0.80), activeGlyph: "#282828", labelColor: "" },
-                { key: "hazel", label: "Hazel", x: 325, y: 101, turn: 90, hoverFill: Qt.alpha("#D3A95A", 0.30), hoverGlyph: "#EBC98B", activeFill: "#EBC98B", activeGlyph: "#3C2E24", labelColor: "#EBC98B" },
-                { key: "wisteria", label: "Wisteria", x: 227, y: 199, turn: 45, hoverFill: Qt.alpha("#D1C9FF", 0.30), hoverGlyph: "#D1C9FF", activeFill: "#D1C9FF", activeGlyph: "#38224D", labelColor: "#D1C9FF" }
+                { key: "north",    label: "North",    x: 232, y: 9,   turn: 0,  hoverFill: Qt.alpha("#B4C7E8", 0.30), hoverGlyph: "#B4C7E8", activeFill: "#B4C7E8", activeGlyph: "#2F465C", labelColor: "#B4C7E8" },
+                { key: "hazel",    label: "Hazel",    x: 315, y: 57,  turn: 90, hoverFill: Qt.alpha("#D3A95A", 0.30), hoverGlyph: "#EBC98B", activeFill: "#EBC98B", activeGlyph: "#3C2E24", labelColor: "#EBC98B" },
+                { key: "wind",     label: "Wind",     x: 315, y: 153, turn: 45, hoverFill: Qt.alpha(windNodeColor, 0.30), hoverGlyph: windNodeColor, activeFill: windNodeColor, activeGlyph: windNodeContrast, labelColor: windNodeColor },
+                { key: "wisteria", label: "Wisteria", x: 232, y: 201, turn: 45, hoverFill: Qt.alpha("#D1C9FF", 0.30), hoverGlyph: "#D1C9FF", activeFill: "#D1C9FF", activeGlyph: "#38224D", labelColor: "#D1C9FF" },
+                { key: "unthemed", label: "Unthemed", x: 149, y: 153, turn: 90, hoverFill: "#4C4C4C",                 hoverGlyph: "#FFFFFF", activeFill: Qt.rgba(1, 1, 1, 0.80), activeGlyph: "#282828", labelColor: "" },
+                { key: "daylight", label: "Daylight", x: 149, y: 57,  turn: 0,  hoverFill: "transparent",             hoverGlyph: "#F5E4C8", activeFill: "transparent", activeGlyph: "#FFF2DD", labelColor: "" }
             ]
             property string hoveredTheme: ""
             readonly property bool dynamicEnabled: win.barController && ("wallpaperDynamicEnabled" in win.barController) ? !!win.barController.wallpaperDynamicEnabled : false
@@ -1473,16 +1485,16 @@ Window {
                 title: "Appearance"
             }
 
-            // 1. Theme Dial
+            // 1. Hexagonal 6-Dot Theme Dial (clean dots without connecting lines)
             Item {
                 x: 20
-                y: 72
+                y: 66
                 width: 540
-                height: 280
+                height: 286
 
                 Text {
-                    x: 40
-                    y: 125
+                    x: 22
+                    y: 133
                     text: "Theme:"
                     color: win.style.text
                     opacity: 0.7
@@ -1491,12 +1503,12 @@ Window {
                 }
 
                 Text {
-                    x: 435
-                    y: 125
-                    text: appModal.themeButtons.find(t => t.key === win.style.pondName)?.label ?? "Daylight"
+                    x: 432
+                    y: 133
+                    text: appModal.themeButtons.find(t => t.key === appModal.dialThemeKey)?.label ?? "Daylight"
                     color: {
-                        const lc = appModal.themeButtons.find(t => t.key === win.style.pondName)?.labelColor ?? ""
-                        return lc !== "" ? lc : Qt.alpha(win.style.accent, 0.7)
+                        const lc = appModal.themeButtons.find(t => t.key === appModal.dialThemeKey)?.labelColor ?? ""
+                        return lc !== "" ? lc : Qt.alpha(win.style.accent, 0.75)
                     }
                     font.family: win.style.bodyFontFamily
                     font.weight: Font.Medium
@@ -1504,9 +1516,9 @@ Window {
                 }
 
                 Text {
-                    x: 435
-                    y: 149
-                    text: appModal.hoveredTheme && appModal.hoveredTheme !== win.style.pondName
+                    x: 432
+                    y: 157
+                    text: appModal.hoveredTheme && appModal.hoveredTheme !== appModal.dialThemeKey
                         ? (appModal.themeButtons.find(t => t.key === appModal.hoveredTheme)?.label ?? "")
                         : ""
                     color: Qt.alpha(win.style.text, 0.65)
@@ -1519,17 +1531,17 @@ Window {
                     delegate: Item {
                         id: tNode
                         required property var modelData
-                        readonly property bool selected: win.style.pondName === modelData.key
+                        readonly property bool selected: appModal.dialThemeKey === modelData.key
                         readonly property bool hovered: tnArea.containsMouse
                         readonly property bool isDaylight: modelData.key === "daylight"
                         readonly property real emphasis: hovered || selected ? 1 : 0
                         readonly property color glyphTint: selected ? modelData.activeGlyph
-                            : hovered ? modelData.hoverGlyph : "#FFFFFF"
+                            : hovered ? modelData.hoverGlyph : win.style.text
 
                         x: modelData.x
                         y: modelData.y
-                        width: 90
-                        height: 90
+                        width: 76
+                        height: 76
 
                         Gradient {
                             id: daylightGrad
@@ -1540,7 +1552,9 @@ Window {
                         Rectangle {
                             anchors.fill: parent
                             radius: width / 2
-                            color: Qt.rgba(1, 1, 1, 0.10)
+                            color: win.style.isLight ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.11)
+                            border.width: 1
+                            border.color: win.style.isLight ? Qt.rgba(0, 0, 0, 0.12) : Qt.rgba(1, 1, 1, 0.14)
                             opacity: 1 - tNode.emphasis
                             Behavior on opacity { NumberAnimation { duration: 250; easing.type: Easing.InOutCubic } }
                         }
@@ -1565,13 +1579,13 @@ Window {
 
                         Image {
                             anchors.centerIn: parent
-                            width: 52
-                            height: 52
+                            width: 44
+                            height: 44
                             source: Qt.resolvedUrl(`../PondShared/assets/appearance/${tNode.modelData.key}-symbol.svg`)
-                            sourceSize: Qt.size(104, 104)
+                            sourceSize: Qt.size(88, 88)
                             rotation: tNode.modelData.turn * (1 - tNode.emphasis)
-                            scale: (40 + 12 * tNode.emphasis) / 52
-                            opacity: 0.6 + 0.4 * tNode.emphasis
+                            scale: (34 + 10 * tNode.emphasis) / 44
+                            opacity: 0.65 + 0.35 * tNode.emphasis
                             layer.enabled: true
                             layer.effect: MultiEffect {
                                 colorization: 1
@@ -1596,9 +1610,48 @@ Window {
 
             Column {
                 x: win.style.modalContentPadding
-                y: 376
+                y: 364
                 width: appModal.width - win.style.modalContentPadding * 2
                 spacing: win.style.spaceSm
+
+                // Wind Dark / Light / Auto mode selector (shown when Wind theme is active)
+                PondListRow {
+                    visible: appModal.isWindSelected
+                    width: parent.width
+                    style: win.style
+                    rowHeight: 56
+                    bordered: true
+                    clickable: false
+
+                    Text {
+                        x: win.style.modalRowPadding
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Wind mode"
+                        color: win.style.text
+                        font.family: win.style.bodyFontFamily
+                        font.weight: Font.Medium
+                        font.pixelSize: win.style.fontSubhead
+                    }
+
+                    PondSegmentedControl {
+                        anchors.right: parent.right
+                        anchors.rightMargin: win.style.modalRowPadding
+                        anchors.verticalCenter: parent.verticalCenter
+                        style: win.style
+                        variant: "subtle"
+                        segmentWidth: 50
+                        model: [
+                            { id: "auto", label: "Auto" },
+                            { id: "dark", label: "Dark" },
+                            { id: "light", label: "Light" }
+                        ]
+                        currentIndex: appModal.windScheme === "dark" ? 1 : (appModal.windScheme === "light" ? 2 : 0)
+                        onSelected: (index, item) => {
+                            if (win.barController && "setWindColorScheme" in win.barController && item && item.id)
+                                win.barController.setWindColorScheme(item.id)
+                        }
+                    }
+                }
 
                 // Wallpaper navigation row (opens Wallpaper subpage)
                 PondListRow {
@@ -3719,6 +3772,7 @@ Window {
 
             readonly property var essentialTemplates: customCatalog.getTemplatesByCategory("essentials")
             readonly property var clockTemplates: customCatalog.getTemplatesByCategory("clocks")
+            readonly property var mediaTemplates: customCatalog.getTemplatesByCategory("media")
             readonly property var utilityTemplates: customCatalog.getTemplatesByCategory("utility")
             readonly property var widgetTemplates: customCatalog.getTemplatesByCategory("widgets")
 
@@ -4009,6 +4063,115 @@ Window {
                         }
                     }
 
+                    // --- MEDIA SECTION ---
+                    Column {
+                        width: parent.width
+                        spacing: 12
+                        visible: custModal.mediaTemplates.length > 0
+
+                        Text {
+                            text: "Media"
+                            color: win.style.text
+                            font.family: win.style.titleFontFamily
+                            font.pixelSize: 20
+                        }
+
+                        Grid {
+                            columns: 3
+                            columnSpacing: 16
+                            rowSpacing: 16
+
+                            Repeater {
+                                model: custModal.mediaTemplates
+
+                                delegate: Column {
+                                    id: medTile
+                                    required property var modelData
+                                    width: 170
+                                    spacing: 7
+
+                                    Rectangle {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        width: 162
+                                        height: 162
+                                        radius: 18
+                                        color: medMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.28)
+                                        border.width: 1
+                                        border.color: medMouse.containsMouse ? Qt.alpha(win.style.accent, 0.55) : win.style.outline
+                                        antialiasing: true
+
+                                        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+                                        LivePreviewView {
+                                            anchors.centerIn: parent
+                                            width: 162
+                                            height: 162
+                                            style: win.style
+                                            telemetry: settingsCustomTelemetry
+                                            componentType: medTile.modelData.type
+                                            config: medTile.modelData.defaultConfig
+                                            previewMode: true
+                                            opacity: (win.dragCardActive && win.dragCardType === medTile.modelData.type) ? 0.25 : 1.0
+                                        }
+
+                                        MouseArea {
+                                            id: medMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            preventStealing: true
+                                            cursorShape: isDragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                            property real pressX: 0
+                                            property real pressY: 0
+                                            property bool isDragging: false
+
+                                            onPressed: mouse => {
+                                                pressX = mouse.x
+                                                pressY = mouse.y
+                                                isDragging = false
+                                            }
+                                            onPositionChanged: mouse => {
+                                                if (!(pressedButtons & Qt.LeftButton))
+                                                    return
+                                                const dx = mouse.x - pressX
+                                                const dy = mouse.y - pressY
+                                                const pt = medMouse.mapToItem(win.contentItem, mouse.x, mouse.y)
+                                                if (!isDragging && (dx * dx + dy * dy) >= 64) {
+                                                    isDragging = true
+                                                    win.startCustomDrag(medTile.modelData.type, medTile.modelData.defaultConfig, pt.x, pt.y, "")
+                                                } else if (isDragging) {
+                                                    win.moveCustomDrag(pt.x, pt.y)
+                                                }
+                                            }
+                                            onReleased: {
+                                                if (isDragging) {
+                                                    isDragging = false
+                                                    win.finishCustomDrag()
+                                                } else {
+                                                    win.openCustomEditor(medTile.modelData.type, "", medTile.modelData.defaultConfig)
+                                                }
+                                            }
+                                            onCanceled: {
+                                                if (isDragging) {
+                                                    isDragging = false
+                                                    win.cancelCustomDrag()
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        text: `${medTile.modelData.name} \u00B7 ${medTile.modelData.optionsCount} options`
+                                        color: win.style.text
+                                        opacity: medMouse.containsMouse ? 0.85 : 0.48
+                                        font.family: win.style.bodyFontFamily
+                                        font.pixelSize: 11
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // --- UTILITY SECTION ---
                     Column {
                         width: parent.width
@@ -4275,6 +4438,8 @@ Window {
             readonly property var tpl: customCatalog.getTemplate(win.editingCustomType)
             readonly property var cfg: win.editingCustomConfig || ({})
             readonly property bool isClock: tpl && tpl.category === "clocks"
+            readonly property bool isMedia: tpl && tpl.category === "media"
+            readonly property bool isSquareCard: isClock || isMedia
             readonly property bool isEssential: customCatalog.isEssentialWidget(win.editingCustomType)
             readonly property bool isNativeWidget: customCatalog.isNativeWidget(win.editingCustomType)
             readonly property bool isEditingExisting: win.editingInstanceId !== ""
@@ -4345,10 +4510,10 @@ Window {
                     id: edPreviewSlot
                     anchors.centerIn: parent
                     readonly property real tplH: edModal.tpl ? edModal.tpl.expandedHeight : 156
-                    readonly property real slotScale: edModal.isClock ? 1.0 : Math.min(1.18, 184 / Math.max(1, tplH))
-                    width: edModal.isClock ? 196 : Math.round(156 * slotScale)
-                    height: edModal.isClock ? 196 : Math.max(48, Math.round(tplH * slotScale))
-                    radius: edModal.isClock ? 18 : Math.min(16, height * 0.30)
+                    readonly property real slotScale: edModal.isSquareCard ? 1.0 : Math.min(1.18, 184 / Math.max(1, tplH))
+                    width: edModal.isSquareCard ? 196 : Math.round(156 * slotScale)
+                    height: edModal.isSquareCard ? 196 : Math.max(48, Math.round(tplH * slotScale))
+                    radius: edModal.isSquareCard ? 22 : Math.min(16, height * 0.30)
                     color: "#181819"
                     border.width: 1
                     border.color: edDragMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.24) : Qt.rgba(1, 1, 1, 0.11)
@@ -4358,8 +4523,8 @@ Window {
 
                     LivePreviewView {
                         anchors.centerIn: parent
-                        width: edModal.isClock ? 196 : 156
-                        height: edModal.isClock ? 196 : edPreviewSlot.tplH
+                        width: edModal.isSquareCard ? 196 : 156
+                        height: edModal.isSquareCard ? 196 : edPreviewSlot.tplH
                         scale: edPreviewSlot.slotScale
                         style: win.style
                         telemetry: settingsCustomTelemetry
@@ -4818,6 +4983,29 @@ Window {
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        // Disc Media display options
+                        Column {
+                            visible: win.editingCustomType === "discMedia"
+                            x: 24
+                            width: parent.width - 48
+                            spacing: 8
+
+                            Text {
+                                text: "Display"
+                                color: "#F0F0EE"
+                                opacity: 0.52
+                                renderType: Text.QtRendering
+                                font.family: win.style.bodyFontFamily
+                                font.pixelSize: 11
+                            }
+
+                            OptRow {
+                                label: "Hide when idle"
+                                valueLabel: (edModal.cfg.hideEmpty !== false) ? "On" : "Off"
+                                onClicked: win.updateEditingConfigKey("hideEmpty", !(edModal.cfg.hideEmpty !== false))
                             }
                         }
 

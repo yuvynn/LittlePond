@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import Yasb
 import Yasb.Bar
 import Yasb.Common
@@ -301,7 +302,7 @@ Item {
             bar.activePopup = ""
         if (!settingsWindow) {
             const screen = pondControls.Screen
-            const comp = Qt.createComponent(Qt.resolvedUrl("SettingsWindow.qml?rev=20261224_02"))
+            const comp = Qt.createComponent(Qt.resolvedUrl("SettingsWindow.qml?rev=20261225_01"))
             if (comp.status !== Component.Ready) {
                 console.warn("SettingsWindow load error:", comp.errorString())
                 return null
@@ -887,7 +888,22 @@ Item {
                 return "../PondShared/assets/wifi/disconnected.svg"
             if (connections.primary.kind === "ethernet")
                 return pondControls.noInternet ? "../PondShared/assets/wifi/ethernet-no-internet.svg" : "../PondShared/assets/wifi/ethernet.svg"
-            return pondControls.noInternet ? "../PondShared/assets/wifi/no-internet.svg" : "../PondShared/assets/wifi.svg"
+            if (pondControls.noInternet)
+                return "../PondShared/assets/wifi/no-internet.svg"
+            let sig = Number(connections.primary.signal ?? -1)
+            if (sig < 0 && wifi.networks) {
+                for (let i = 0; i < wifi.networks.length; i++) {
+                    if (wifi.networks[i] && wifi.networks[i].connected) {
+                        sig = Number(wifi.networks[i].quality ?? 0)
+                        break
+                    }
+                }
+            }
+            if (sig >= 66)
+                return "../PondShared/assets/wifi/signal-3.svg"
+            if (sig >= 33)
+                return "../PondShared/assets/wifi/signal-2.svg"
+            return "../PondShared/assets/wifi/signal-1.svg"
         }
 
         readonly property string soundAsset: audio.muted
@@ -944,6 +960,11 @@ Item {
                     sourceSize: Qt.size(28, 28)
                     fillMode: Image.PreserveAspectFit
                     opacity: ctrlBtn.selected || ctrlHover.hovered || (pondControls.style.translucent && !pondControls.soundSliderRequested) ? 1.0 : 0.6
+                    layer.enabled: pondControls.style.isLight
+                    layer.effect: MultiEffect {
+                        colorization: 1.0
+                        colorizationColor: pondControls.style.sidebarForeground
+                    }
                 }
 
                 HoverHandler {

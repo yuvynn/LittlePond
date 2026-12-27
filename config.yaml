@@ -10,10 +10,10 @@ bars:
     screens:
       - '*'
     edge: left
-    thickness: 164
+    thickness: 172
     margin:
       top: 8
-      left: 8
+      left: 0
       bottom: 8
       right: 0
     always_on_top: true
@@ -22,10 +22,10 @@ bars:
     reserve_space: true
     backdrop: true
     widgets:
-      top:
+      left:
         - PondClock
         - PondMinimap
         - PondMedia
         - PondNotifications
-      bottom:
+      right:
         - PondControls

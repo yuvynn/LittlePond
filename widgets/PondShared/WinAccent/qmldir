@@ -1,0 +1,2 @@
+module WinAccent
+singleton WinAccentState 1.0 WinAccentState.qml

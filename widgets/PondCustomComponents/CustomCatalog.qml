@@ -212,6 +212,22 @@ QtObject {
                 showInCompact: true
             }
         },
+        // --- MEDIA (custom media player templates) ---
+        {
+            type: "discMedia",
+            name: "Disc Media",
+            category: "media",
+            subtitle: "Spinning CD disc cover that expands full-bleed on hover",
+            expandedHeight: 156,
+            compactHeight: 48,
+            autoHide: true,
+            optionsCount: 3,
+            defaultConfig: {
+                color: "white",
+                hideEmpty: true,
+                showInCompact: true
+            }
+        },
         // --- UTILITY (8 templates matching full design showcase) ---
         {
             type: "miniGauges",
@@ -339,8 +355,8 @@ QtObject {
             name: "Weather",
             category: "widgets",
             subtitle: "Current weather, humidity & forecast popup",
-            expandedHeight: 82,
-            compactHeight: 48,
+            expandedHeight: 76,
+            compactHeight: 60,
             autoHide: false,
             defaultSlot: "top",
             optionsCount: 0,
@@ -352,7 +368,7 @@ QtObject {
             name: "Synced Lyrics",
             category: "widgets",
             subtitle: "Auto-shows synced song lyrics with delay sync popup",
-            expandedHeight: 58,
+            expandedHeight: 54,
             compactHeight: 48,
             autoHide: true,
             defaultSlot: "top",
@@ -365,7 +381,7 @@ QtObject {
             name: "Downloads",
             category: "widgets",
             subtitle: "Auto-shows active browser/ABDM downloads & Windows updates",
-            expandedHeight: 62,
+            expandedHeight: 76,
             compactHeight: 48,
             autoHide: true,
             defaultSlot: "top",
@@ -404,7 +420,7 @@ QtObject {
             name: "Bluetooth Battery",
             category: "widgets",
             subtitle: "Auto-shows battery rings for connected Bluetooth devices",
-            expandedHeight: 88,
+            expandedHeight: 112,
             compactHeight: 48,
             autoHide: true,
             defaultSlot: "bottom",

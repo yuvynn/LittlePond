@@ -7,7 +7,7 @@ Item {
     id: root
 
     function _loadCatalog() {
-        const comp = Qt.createComponent(Qt.resolvedUrl("CustomCatalog.qml?rev=20261222_01"))
+        const comp = Qt.createComponent(Qt.resolvedUrl("CustomCatalog.qml?rev=20261225_01"))
         if (comp.status === Component.Ready)
             return comp.createObject(root)
         return fallbackCatalog
@@ -43,9 +43,11 @@ Item {
         if (!isNativeWidget || previewMode)
             return 0
         const it = compLoader.item
-        if (it && it.visible) {
+        if (it) {
+            // Do NOT gate on it.visible (inherited from ancestor visibility during drag/init -> circular deadlock!)
+            const isShown = ("shown" in it) ? !!it.shown : true
             const h = it.implicitHeight > 0.5 ? it.implicitHeight : it.height
-            if (h > 0.5)
+            if (isShown && h > 0.5)
                 return h
         }
         // When in edit mode, show a compact placeholder for auto-hiding widgets (Lyrics/Downloads/BT Battery) so user can drag or remove them
@@ -53,25 +55,40 @@ Item {
             return 44
         return 0
     }
-    readonly property bool showingAutoPlaceholder: isNativeWidget && !previewMode && editMode
-        && (!compLoader.item || !compLoader.item.visible || ((compLoader.item.implicitHeight > 0.5 ? compLoader.item.implicitHeight : compLoader.item.height) <= 0.5))
+    readonly property bool showingAutoPlaceholder: !previewMode && editMode && (
+        (isNativeWidget && (!compLoader.item || (("shown" in compLoader.item) && !compLoader.item.shown)
+            || ((compLoader.item.implicitHeight > 0.5 ? compLoader.item.implicitHeight : compLoader.item.height) <= 0.5)))
+        || customAutoHidden
+    )
+
+    readonly property bool customAutoHidden: !isNativeWidget && !previewMode
+        && compLoader.item !== null && ("shown" in compLoader.item) && !compLoader.item.shown
+    readonly property bool handlesOwnInput: compLoader.item !== null && ("handlesOwnInput" in compLoader.item) && !!compLoader.item.handlesOwnInput
 
     readonly property real expandedHeight: templateMeta ? templateMeta.expandedHeight : 96
     readonly property real compactHeight: showInCompact ? (templateMeta ? templateMeta.compactHeight : 48) : 0
     readonly property real cardWidth: previewMode ? width : style.lerp(style.cardExpandedWidth, style.cardCollapsedWidth, widthProgress)
-    readonly property real targetHeight: previewMode
-        ? height
-        : (isNativeWidget ? nativeLiveHeight : style.lerp(expandedHeight, compactHeight, heightProgress))
+    readonly property real targetHeight: {
+        if (previewMode)
+            return height
+        if (isNativeWidget)
+            return nativeLiveHeight
+        if (customAutoHidden)
+            return editMode ? ((showInCompact || !isCompact) ? 48 : 0) : 0
+        return style.lerp(expandedHeight, compactHeight, heightProgress)
+    }
 
     implicitWidth: previewMode ? 156 : cardWidth
     implicitHeight: targetHeight
     height: targetHeight
-    visible: previewMode || targetHeight > 0.5
+    // Keep root visible: true so child native widgets never inherit visible=false while measuring implicitHeight
+    opacity: (previewMode || targetHeight > 0.5) ? 1 : 0
+    enabled: previewMode || targetHeight > 0.5
 
     function resolveSource(type: string): url {
         if (catalog.isNativeWidget(type)) {
             if (previewMode)
-                return Qt.resolvedUrl("WidgetPreviewCard.qml?rev=20261222_02")
+                return Qt.resolvedUrl("WidgetPreviewCard.qml?rev=20261224_01")
             const wName = catalog.nativeWidgetName(type)
             return Qt.resolvedUrl(`../${wName}/${wName}.qml`)
         }
@@ -81,6 +98,7 @@ Item {
         if (type === "geometricClock") return Qt.resolvedUrl("GeometricClock.qml")
         if (type === "minimalDial") return Qt.resolvedUrl("MinimalDialClock.qml")
         if (type === "classicAnalog") return Qt.resolvedUrl("ClassicAnalogClock.qml")
+        if (type === "discMedia") return Qt.resolvedUrl("DiscMediaWidget.qml?rev=20261225_01")
         if (type === "gpuRadar") return Qt.resolvedUrl("GpuRadarWidget.qml")
         if (type === "miniGauges") return Qt.resolvedUrl("MiniGaugesWidget.qml")
         if (type === "isoCubes") return Qt.resolvedUrl("IsoCubesWidget.qml")
@@ -205,6 +223,7 @@ Item {
         y: 0
         width: root.width
         height: root.isNativeWidget && !root.previewMode ? (item ? item.implicitHeight : 0) : root.height
+        visible: !root.customAutoHidden
 
         Component.onCompleted: reloadComponent()
 
@@ -223,18 +242,29 @@ Item {
                     config: root.resolvedConfig
                 })
             } else {
-                setSource(url, {
+                const props = {
                     style: root.style,
                     telemetry: root.telemetry,
                     config: root.resolvedConfig,
                     compact: root.isCompact
-                })
+                }
+                if (root.componentType === "discMedia") {
+                    props.previewMode = root.previewMode
+                    props.editMode = root.editMode
+                }
+                setSource(url, props)
             }
         }
 
         Connections {
             target: root
             function onComponentTypeChanged() { compLoader.reloadComponent() }
+        }
+
+        Connections {
+            target: compLoader.item && ("editRequested" in compLoader.item) ? compLoader.item : null
+            ignoreUnknownSignals: true
+            function onEditRequested() { root.editRequested(root.instanceId) }
         }
     }
 
@@ -264,6 +294,18 @@ Item {
     }
     Binding {
         target: compLoader.item
+        property: "previewMode"
+        value: root.previewMode
+        when: compLoader.item !== null && ("previewMode" in compLoader.item) && !root.isNativeWidget
+    }
+    Binding {
+        target: compLoader.item
+        property: "editMode"
+        value: root.editMode
+        when: compLoader.item !== null && ("editMode" in compLoader.item) && !root.isNativeWidget
+    }
+    Binding {
+        target: compLoader.item
         property: "widgetName"
         value: root.nativeWidgetName
         when: compLoader.item !== null && ("widgetName" in compLoader.item) && root.isNativeWidget && root.previewMode
@@ -272,10 +314,10 @@ Item {
     // Hover tooltip on live sidebar (for non-native templates)
     HoverHandler {
         id: liveHover
-        enabled: !root.previewMode && !root.isNativeWidget
+        enabled: !root.previewMode && !root.isNativeWidget && !root.handlesOwnInput
     }
 
-    ToolTip.visible: !root.previewMode && !root.isNativeWidget && !root.editMode && liveHover.hovered
+    ToolTip.visible: !root.previewMode && !root.isNativeWidget && !root.editMode && !root.handlesOwnInput && liveHover.hovered
     ToolTip.delay: 500
     ToolTip.text: root.templateMeta ? root.templateMeta.name : ""
 
@@ -285,7 +327,7 @@ Item {
         id: liveMouse
         property string hoverAction: ""
 
-        visible: !root.previewMode && !root.isNativeWidget && !root.editMode
+        visible: !root.previewMode && !root.isNativeWidget && !root.editMode && !root.handlesOwnInput
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton

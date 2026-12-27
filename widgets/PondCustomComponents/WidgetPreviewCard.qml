@@ -381,103 +381,121 @@ Item {
         }
     }
 
-    // 1. PondWeather
+    // 1. PondWeather (156 x 76)
     Item {
         anchors.fill: parent
-        anchors.margins: 10
         visible: root.widgetName === "PondWeather"
 
-        Row {
-            width: parent.width
-            spacing: 8
-            y: 4
+        Image {
+            id: wthPrevImg
+            x: 12
+            y: 12
+            width: 32
+            height: 32
+            source: Qt.resolvedUrl("../PondShared/assets/weather/cloudy-day.svg")
+            sourceSize: Qt.size(64, 64)
+            fillMode: Image.PreserveAspectFit
+            visible: false
+        }
 
-            Image {
-                width: 24
-                height: 24
-                anchors.verticalCenter: parent.verticalCenter
-                source: Qt.resolvedUrl("../PondShared/assets/weather/cloudy-day.svg")
-                sourceSize: Qt.size(48, 48)
-                fillMode: Image.PreserveAspectFit
-            }
+        MultiEffect {
+            anchors.fill: wthPrevImg
+            source: wthPrevImg
+            colorization: 1.0
+            colorizationColor: root.fg
+            opacity: 0.78
+        }
+
+        Text {
+            x: 48
+            y: 20
+            text: "82%"
+            color: root.fg
+            opacity: 0.72
+            renderType: Text.QtRendering
+            font.family: root.bodyFont
+            font.weight: Font.Medium
+            font.pixelSize: 13
+        }
+
+        Text {
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            y: 7
+            text: "27\u00B0"
+            color: root.fg
+            renderType: Text.QtRendering
+            font.family: "Advent Pro"
+            font.weight: Font.Normal
+            font.pixelSize: 31
+            font.letterSpacing: -1.0
+        }
+
+        Text {
+            x: 12
+            y: 50
+            width: parent.width - 24
+            elide: Text.ElideRight
+            text: "Local"
+            color: root.fg
+            opacity: 0.62
+            renderType: Text.QtRendering
+            font.family: root.bodyFont
+            font.pixelSize: 12
+        }
+    }
+
+    // 2. PondLyrics (active line only with word-by-word highlight + glow)
+    Item {
+        anchors.fill: parent
+        visible: root.widgetName === "PondLyrics"
+
+        Row {
+            x: 12
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 0
 
             Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "82%"
-                color: Qt.alpha(root.fg, 0.72)
+                text: "I know you "
+                color: root.fg
+                opacity: 0.98
+                renderType: Text.QtRendering
                 font.family: root.bodyFont
+                font.weight: Font.Medium
                 font.pixelSize: 12
             }
 
-            Item { width: 8; height: 1 }
-
             Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "27\u00B0"
+                text: "want it too"
                 color: root.fg
+                opacity: 0.34
+                renderType: Text.QtRendering
                 font.family: root.bodyFont
-                font.pixelSize: 22
-                font.weight: Font.Light
+                font.weight: Font.Medium
+                font.pixelSize: 12
             }
         }
-
-        Text {
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 2
-            width: parent.width
-            elide: Text.ElideRight
-            text: "Partly Cloudy \u00B7 Local"
-            color: Qt.alpha(root.fg, 0.65)
-            font.family: root.bodyFont
-            font.pixelSize: 10
-        }
     }
 
-    // 2. PondLyrics
+    // 3. PondDownloads (Updating row + active download row with app icon & radial progress)
     Column {
         anchors.centerIn: parent
-        width: parent.width - 20
-        spacing: 3
-        visible: root.widgetName === "PondLyrics"
-
-        Text {
-            width: parent.width
-            elide: Text.ElideRight
-            text: "I know you want it too,"
-            color: root.fg
-            font.family: root.bodyFont
-            font.pixelSize: 11
-            font.weight: Font.DemiBold
-        }
-
-        Text {
-            width: parent.width
-            elide: Text.ElideRight
-            text: "keepin' it sweet..."
-            color: Qt.alpha(root.fg, 0.45)
-            font.family: root.bodyFont
-            font.pixelSize: 10
-        }
-    }
-
-    // 3. PondDownloads
-    Column {
-        anchors.centerIn: parent
-        width: parent.width - 20
+        width: parent.width - 24
         spacing: 8
         visible: root.widgetName === "PondDownloads"
 
         Item {
             width: parent.width
-            height: 18
+            height: 22
 
             Text {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Updating"
                 color: root.fg
+                renderType: Text.QtRendering
                 font.family: root.bodyFont
-                font.pixelSize: 11
+                font.pixelSize: 13
                 font.weight: Font.Medium
             }
 
@@ -488,7 +506,7 @@ Item {
                 width: 18
                 height: 18
 
-                Rectangle { x: 7; y: 1; width: 4; height: 4; radius: 2; color: "#CBA6F7" }
+                Rectangle { x: 7; y: 1; width: 4; height: 4; radius: 2; color: root.accent }
                 Rectangle { x: 13; y: 7; width: 4; height: 4; radius: 2; color: Qt.rgba(1, 1, 1, 0.35) }
                 Rectangle { x: 7; y: 13; width: 4; height: 4; radius: 2; color: Qt.rgba(1, 1, 1, 0.35) }
                 Rectangle { x: 1; y: 7; width: 4; height: 4; radius: 2; color: Qt.rgba(1, 1, 1, 0.35) }
@@ -498,33 +516,59 @@ Item {
 
         Item {
             width: parent.width
-            height: 18
+            height: 24
 
-            Text {
+            Image {
+                id: dlPrevIcon
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
+                width: 14
+                height: 14
+                source: Qt.resolvedUrl("../PondShared/assets/updates/available.svg")
+                sourceSize: Qt.size(28, 28)
+                visible: false
+            }
+
+            MultiEffect {
+                anchors.fill: dlPrevIcon
+                source: dlPrevIcon
+                colorization: 1.0
+                colorizationColor: root.fg
+                opacity: 0.85
+            }
+
+            Text {
+                anchors.left: dlPrevIcon.right
+                anchors.leftMargin: 8
+                anchors.right: dlRingPrev.left
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                elide: Text.ElideRight
                 text: "archive.zip"
-                color: Qt.alpha(root.fg, 0.85)
+                color: root.fg
+                renderType: Text.QtRendering
                 font.family: root.bodyFont
-                font.pixelSize: 11
+                font.weight: Font.Medium
+                font.pixelSize: 13
             }
 
             Canvas {
+                id: dlRingPrev
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                width: 18
-                height: 18
+                width: 17
+                height: 17
                 onPaint: {
                     const ctx = getContext("2d")
                     ctx.clearRect(0, 0, width, height)
                     ctx.beginPath()
-                    ctx.arc(9, 9, 6.5, 0, Math.PI * 2)
-                    ctx.lineWidth = 2.2
+                    ctx.arc(8.5, 8.5, 6.2, 0, Math.PI * 2)
+                    ctx.lineWidth = 2.3
                     ctx.strokeStyle = "rgba(255,255,255,0.22)"
                     ctx.stroke()
                     ctx.beginPath()
-                    ctx.arc(9, 9, 6.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 1.35)
-                    ctx.lineWidth = 2.2
+                    ctx.arc(8.5, 8.5, 6.2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 1.35)
+                    ctx.lineWidth = 2.3
                     ctx.lineCap = "round"
                     ctx.strokeStyle = "#FFFFFF"
                     ctx.stroke()
@@ -534,175 +578,265 @@ Item {
         }
     }
 
-    // 4. PondObs
-    Row {
-        anchors.centerIn: parent
-        spacing: 10
+    // 4. PondObs (156 x 48 idle status row)
+    Item {
+        anchors.fill: parent
         visible: root.widgetName === "PondObs"
 
-        Rectangle {
-            width: 14
-            height: 14
-            radius: 7
-            anchors.verticalCenter: parent.verticalCenter
-            color: "transparent"
-            border.width: 2
-            border.color: "#F38BA8"
+        Item {
+            x: 4
+            y: 4
+            width: Math.max(0, parent.width - 8)
+            height: 40
 
-            Rectangle {
-                anchors.centerIn: parent
-                width: 6
-                height: 6
-                radius: 3
-                color: "#F38BA8"
+            Row {
+                x: 8
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 6
+
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 6
+                    height: 6
+                    radius: 3
+                    color: root.fg
+                    opacity: 0.35
+                }
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "OBS Studio"
+                    color: root.fg
+                    renderType: Text.QtRendering
+                    font.family: root.bodyFont
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                }
             }
-        }
 
-        Text {
-            anchors.verticalCenter: parent.verticalCenter
-            text: "REC 00:14"
-            color: root.fg
-            font.family: root.monoFont
-            font.pixelSize: 12
-            font.weight: Font.Medium
+            Text {
+                anchors.right: parent.right
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Ready"
+                color: root.fg
+                opacity: 0.55
+                renderType: Text.QtRendering
+                font.family: root.bodyFont
+                font.pixelSize: 12
+            }
         }
     }
 
-    // 5. PondTodo
-    Row {
-        anchors.centerIn: parent
-        spacing: 9
+    // 5. PondTodo (156 x 48 summary row + bottom progress bar)
+    Item {
+        anchors.fill: parent
         visible: root.widgetName === "PondTodo"
 
         Image {
             id: todoPrevImg
+            x: 14
+            anchors.verticalCenter: parent.verticalCenter
             width: 16
             height: 16
-            anchors.verticalCenter: parent.verticalCenter
             source: Qt.resolvedUrl("../PondShared/assets/todo.svg")
             sourceSize: Qt.size(32, 32)
             visible: false
         }
 
         MultiEffect {
-            width: 16
-            height: 16
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.fill: todoPrevImg
             source: todoPrevImg
             colorization: 1.0
-            colorizationColor: root.fg
+            colorizationColor: root.accent
         }
 
         Text {
+            x: 40
             anchors.verticalCenter: parent.verticalCenter
-            text: "3 tasks left"
+            text: "Todo"
             color: root.fg
+            renderType: Text.QtRendering
             font.family: root.bodyFont
+            font.pixelSize: 13
+            font.weight: Font.Medium
+        }
+
+        Text {
+            anchors.right: parent.right
+            anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            text: "2/5"
+            color: root.fg
+            opacity: 0.75
+            renderType: Text.QtRendering
+            font.family: root.monoFont
             font.pixelSize: 12
             font.weight: Font.Medium
         }
+
+        Rectangle {
+            x: 14
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 5
+            width: parent.width - 28
+            height: 2
+            radius: 1
+            color: Qt.alpha(root.fg, 0.14)
+
+            Rectangle {
+                width: Math.round(parent.width * 0.4)
+                height: parent.height
+                radius: 1
+                color: root.accent
+            }
+        }
     }
 
-    // 6. PondBluetoothBattery
+    // 6. PondBluetoothBattery (header + 2 rings with inner icons + % + device name)
     Column {
         anchors.centerIn: parent
-        width: parent.width - 18
-        spacing: 6
+        width: parent.width - 24
+        spacing: 8
         visible: root.widgetName === "PondBluetoothBattery"
 
         Text {
-            text: "Headphones"
-            color: Qt.alpha(root.fg, 0.7)
+            text: "Bluetooth"
+            color: root.fg
+            opacity: 0.78
+            renderType: Text.QtRendering
             font.family: root.bodyFont
-            font.pixelSize: 10
+            font.weight: Font.Medium
+            font.pixelSize: 11
         }
 
         Row {
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: 12
+            width: parent.width
+            spacing: 8
 
             Repeater {
                 model: [
-                    { pct: 100, col: "#B0FF4F", lbl: "100%" },
-                    { pct: 80,  col: "#FFFFFF", lbl: "80%" }
+                    { pct: 100, col: "#FFFFFF", lbl: "100%", name: "Headphones", icon: "../PondShared/assets/bluetooth/headphone.svg" },
+                    { pct: 80,  col: "#FFFFFF", lbl: "80%",  name: "Mouse",      icon: "../PondShared/assets/bluetooth/mouse.svg" }
                 ]
 
                 delegate: Column {
                     id: btRingCol
                     required property var modelData
-                    spacing: 3
+                    width: Math.floor((parent.width - 8) / 2)
+                    spacing: 4
 
-                    Canvas {
-                        width: 30
-                        height: 30
+                    Item {
+                        width: 40
+                        height: 40
                         anchors.horizontalCenter: parent.horizontalCenter
-                        onPaint: {
-                            const ctx = getContext("2d")
-                            ctx.clearRect(0, 0, width, height)
-                            ctx.beginPath()
-                            ctx.arc(15, 15, 12, 0, Math.PI * 2)
-                            ctx.lineWidth = 2.8
-                            ctx.strokeStyle = "rgba(255,255,255,0.18)"
-                            ctx.stroke()
-                            ctx.beginPath()
-                            ctx.arc(15, 15, 12, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (btRingCol.modelData.pct / 100))
-                            ctx.lineWidth = 2.8
-                            ctx.lineCap = "round"
-                            ctx.strokeStyle = btRingCol.modelData.col
-                            ctx.stroke()
+
+                        Canvas {
+                            anchors.fill: parent
+                            onPaint: {
+                                const ctx = getContext("2d")
+                                ctx.clearRect(0, 0, width, height)
+                                ctx.beginPath()
+                                ctx.arc(20, 20, 16, 0, Math.PI * 2)
+                                ctx.lineWidth = 3.5
+                                ctx.strokeStyle = "rgba(255,255,255,0.16)"
+                                ctx.stroke()
+                                ctx.beginPath()
+                                ctx.arc(20, 20, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (btRingCol.modelData.pct / 100))
+                                ctx.lineWidth = 3.5
+                                ctx.lineCap = "round"
+                                ctx.strokeStyle = btRingCol.modelData.col
+                                ctx.stroke()
+                            }
+                            Component.onCompleted: requestPaint()
                         }
-                        Component.onCompleted: requestPaint()
+
+                        Image {
+                            id: btDevImg
+                            anchors.centerIn: parent
+                            width: 16
+                            height: 16
+                            source: Qt.resolvedUrl(btRingCol.modelData.icon)
+                            sourceSize: Qt.size(32, 32)
+                            visible: false
+                        }
+
+                        MultiEffect {
+                            anchors.fill: btDevImg
+                            source: btDevImg
+                            colorization: 1.0
+                            colorizationColor: root.fg
+                            opacity: 0.9
+                        }
                     }
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: btRingCol.modelData.lbl
                         color: root.fg
-                        font.family: root.monoFont
-                        font.pixelSize: 9
+                        opacity: 0.92
+                        renderType: Text.QtRendering
+                        font.family: root.bodyFont
+                        font.weight: Font.Medium
+                        font.pixelSize: 12
+                    }
+
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        text: btRingCol.modelData.name
+                        color: root.fg
+                        opacity: 0.58
+                        renderType: Text.QtRendering
+                        font.family: root.bodyFont
+                        font.pixelSize: 10
                     }
                 }
             }
         }
     }
 
-    // 7. PondQuickBar
+    // 7. PondQuickBar (156 x 48, 3 equal segmented buttons: Mic, DND, Pomodoro)
     Row {
         anchors.centerIn: parent
-        spacing: 10
+        spacing: 2
         visible: root.widgetName === "PondQuickBar"
 
-        Rectangle {
-            width: 30
-            height: 26
-            radius: 8
-            color: Qt.alpha(root.accent, 0.22)
-            border.width: 1
-            border.color: Qt.alpha(root.accent, 0.5)
+        Repeater {
+            model: [
+                { icon: "../PondQuickBar/assets/mic.svg",      tl: 10, tr: 4,  bl: 10, br: 4  },
+                { icon: "../PondQuickBar/assets/dnd.svg",      tl: 4,  tr: 4,  bl: 4,  br: 4  },
+                { icon: "../PondQuickBar/assets/pomodoro.svg", tl: 4,  tr: 10, bl: 4,  br: 10 }
+            ]
 
-            Text {
-                anchors.centerIn: parent
-                text: "DND"
-                color: root.accent
-                font.family: root.bodyFont
-                font.pixelSize: 9
-                font.weight: Font.DemiBold
-            }
-        }
+            delegate: Rectangle {
+                required property var modelData
+                width: 48
+                height: 40
+                topLeftRadius: modelData.tl
+                topRightRadius: modelData.tr
+                bottomLeftRadius: modelData.bl
+                bottomRightRadius: modelData.br
+                color: Qt.rgba(1, 1, 1, 0.06)
 
-        Rectangle {
-            width: 58
-            height: 26
-            radius: 8
-            color: Qt.rgba(1, 1, 1, 0.08)
+                Image {
+                    id: qbPrevImg
+                    anchors.centerIn: parent
+                    width: 14
+                    height: 14
+                    source: Qt.resolvedUrl(modelData.icon)
+                    sourceSize: Qt.size(28, 28)
+                    visible: false
+                }
 
-            Text {
-                anchors.centerIn: parent
-                text: root.telemetry ? `${Math.round(root.telemetry.batteryPercent)}%` : "94%"
-                color: root.fg
-                font.family: root.monoFont
-                font.pixelSize: 11
-                font.weight: Font.Medium
+                MultiEffect {
+                    anchors.fill: qbPrevImg
+                    source: qbPrevImg
+                    colorization: 1.0
+                    colorizationColor: root.fg
+                    opacity: 0.78
+                }
             }
         }
     }

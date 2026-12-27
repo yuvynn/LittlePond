@@ -1,5 +1,6 @@
 import QtQuick
 import Yasb.Themes
+import "WinAccent"
 
 // ============================================================================
 // PondStyle — Single Source of Truth for LittlePond (YASB 3.0 / Qt Quick)
@@ -21,6 +22,9 @@ QtObject {
 
     readonly property var raw: theme
     readonly property string pondName: overrideName.length > 0 ? overrideName : (raw && raw.pondName ? raw.pondName : "daylight")
+    readonly property bool isLight: pondName === "wind-light"
+    readonly property bool isWind: pondName === "wind" || pondName === "wind-dark" || pondName === "wind-light"
+    readonly property color windAccent: isLight ? WinAccentState.accentLight : WinAccentState.accentDark
     readonly property var pal: paletteFor(pondName)
 
     // ------------------------------------------------------------------------
@@ -113,9 +117,9 @@ QtObject {
     // 7. Semantic Color Tokens & Elevation Shadows
     // ------------------------------------------------------------------------
     readonly property color text: pal.text
-    readonly property color accent: pal.accent
+    readonly property color accent: isWind ? windAccent : pal.accent
     readonly property color accentHover: Qt.lighter(accent, 1.06)
-    readonly property color accentText: "#4F3D64"
+    readonly property color accentText: isWind ? WinAccentState.contrastOn(accent) : (isLight ? "#FFFFFF" : "#4F3D64")
 
     readonly property color surface: pal.surface
     readonly property color backSurface: pal.backSurface
@@ -128,20 +132,20 @@ QtObject {
     readonly property color menuBorder: pal.menuBorder
     readonly property color menuRowHover: pal.menuRowHover
     readonly property color errorText: pal.errorText
-    readonly property color outline: Qt.rgba(1, 1, 1, 0.10)
-    readonly property color subtleBorder: Qt.rgba(1, 1, 1, 0.15)
-    readonly property color subtleSurface: Qt.rgba(1, 1, 1, 0.08)
-    readonly property color subtleHover: Qt.rgba(1, 1, 1, 0.12)
-    readonly property color subtleHoverStrong: Qt.rgba(1, 1, 1, 0.15)
-    readonly property color scrollShadeColor: Qt.rgba(0, 0, 0, 0.20)
+    readonly property color outline: isLight ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(1, 1, 1, 0.10)
+    readonly property color subtleBorder: isLight ? Qt.rgba(0, 0, 0, 0.14) : Qt.rgba(1, 1, 1, 0.15)
+    readonly property color subtleSurface: isLight ? Qt.rgba(0, 0, 0, 0.05) : Qt.rgba(1, 1, 1, 0.08)
+    readonly property color subtleHover: isLight ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.12)
+    readonly property color subtleHoverStrong: isLight ? Qt.rgba(0, 0, 0, 0.11) : Qt.rgba(1, 1, 1, 0.15)
+    readonly property color scrollShadeColor: isLight ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(0, 0, 0, 0.20)
 
     readonly property var panelStops: pal.panelStops
     readonly property var calendarStops: pal.calendarStops
     readonly property var modalStops: pal.modalStops
     readonly property var cardHoverStops: pal.cardHoverStops
 
-    readonly property color todayFill: pal.todayFill
-    readonly property color weekFill: Qt.rgba(1, 1, 1, 0.06)
+    readonly property color todayFill: isWind ? accent : pal.todayFill
+    readonly property color weekFill: isLight ? Qt.rgba(0, 0, 0, 0.04) : Qt.rgba(1, 1, 1, 0.06)
 
     readonly property color drawerFill: pal.drawerFill
     readonly property color drawerHover: pal.drawerHover
@@ -153,32 +157,32 @@ QtObject {
     readonly property color fieldFocus: pal.fieldFocus
     readonly property color checkFill: pal.checkFill
     readonly property color checkHover: pal.checkHover
-    readonly property color checkMark: pal.checkMark
+    readonly property color checkMark: isWind ? accent : pal.checkMark
 
     readonly property color closeFill: pal.closeFill
-    readonly property color closeHover: pal.closeHover
+    readonly property color closeHover: isWind ? accent : pal.closeHover
     readonly property color closeBorder: pal.closeBorder
-    readonly property color closeHoverBorder: pal.closeHoverBorder
+    readonly property color closeHoverBorder: isWind ? accent : pal.closeHoverBorder
     readonly property color closeGlyph: pal.closeGlyph
-    readonly property color closeHoverGlyph: pal.closeHoverGlyph
+    readonly property color closeHoverGlyph: isWind ? accentText : pal.closeHoverGlyph
 
     readonly property real overlayOpacity: pal.overlayOpacity
     readonly property color menuCard: pal.menuCard
     readonly property color menuControl: pal.menuControl
     readonly property color menuCardHover: pal.menuCardHover
     readonly property color menuCardBorder: pal.menuCardBorder
-    readonly property color menuCardHoverBorder: pal.menuCardHoverBorder
+    readonly property color menuCardHoverBorder: isWind ? accent : pal.menuCardHoverBorder
     readonly property color trayHover: pal.trayHover
     readonly property color sessionControl: pal.sessionControl
 
     readonly property color notificationHover: pal.notificationHover
     readonly property color notificationText: pal.notificationText
     readonly property color notificationTitle: pal.notificationTitle
-    readonly property color notificationCloseFill: pal.notificationCloseFill
-    readonly property color notificationCloseHover: pal.notificationCloseHover
-    readonly property color dismissGlyph: pal.dismissGlyph
-    readonly property color dismissHoverGlyph: pal.dismissHoverGlyph
-    readonly property color notificationDivider: Qt.rgba(1, 1, 1, 0.1)
+    readonly property color notificationCloseFill: isWind ? accent : pal.notificationCloseFill
+    readonly property color notificationCloseHover: isWind ? Qt.lighter(accent, 1.08) : pal.notificationCloseHover
+    readonly property color dismissGlyph: isWind ? accentText : pal.dismissGlyph
+    readonly property color dismissHoverGlyph: isWind ? accentText : pal.dismissHoverGlyph
+    readonly property color notificationDivider: isLight ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.1)
     readonly property color inlineFill: pal.inlineFill
     readonly property color inlineHoverFill: pal.inlineHoverFill
 
@@ -203,8 +207,8 @@ QtObject {
     readonly property color workspaceOutline: pal.workspaceOutline
     readonly property color workspacePlaceholder: pal.workspacePlaceholder
 
-    readonly property color sliderTrack: Qt.rgba(1, 1, 1, 0.07)
-    readonly property color sliderFill: pal.sliderFill
+    readonly property color sliderTrack: isLight ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(1, 1, 1, 0.07)
+    readonly property color sliderFill: (isWind && isLight) ? accent : pal.sliderFill
     readonly property color sliderBubble: pal.sliderBubble
     readonly property color enabledSurface: "#0C3723"
     readonly property color enabledMark: "#B0FF4F"
@@ -587,6 +591,162 @@ QtObject {
                 workspaceHover: "#303030",
                 workspaceOutline: "#303030",
                 workspacePlaceholder: "#303030"
+            }
+        }
+        if (name === "wind" || name === "wind-dark") {
+            return {
+                translucent: true,
+                text: "#FFFFFF",
+                accent: "#96B8B0",
+                errorText: "#FF99A4",
+                surface: "#202020",
+                backSurface: "#1C1C1C",
+                border: Qt.rgba(1, 1, 1, 0.10),
+                panelSurface: Qt.rgba(34 / 255, 32 / 255, 31 / 255, 0.74),
+                modalSurface: Qt.rgba(38 / 255, 36 / 255, 35 / 255, 0.80),
+                panelBorder: Qt.rgba(1, 1, 1, 0.10),
+                modalBorder: Qt.rgba(1, 1, 1, 0.10),
+                menuSurface: Qt.rgba(36 / 255, 34 / 255, 33 / 255, 0.88),
+                menuBorder: Qt.rgba(1, 1, 1, 0.10),
+                menuRowHover: Qt.rgba(1, 1, 1, 0.07),
+                panelStops: [],
+                calendarStops: [],
+                modalStops: [],
+                cardHoverStops: [],
+                todayFill: "#96B8B0",
+                sliderFill: "#E7E7E7",
+                sliderBubble: "#D1D1D1",
+                drawerSliderTrack: Qt.rgba(1, 1, 1, 0.10),
+                drawerToggleAlpha: 0.10,
+                drawerFill: Qt.rgba(1, 1, 1, 0.055),
+                drawerHover: Qt.rgba(1, 1, 1, 0.10),
+                drawerRowHover: Qt.rgba(1, 1, 1, 0.07),
+                fieldFocus: Qt.rgba(1, 1, 1, 0.09),
+                selectFill: Qt.rgba(1, 1, 1, 0.08),
+                controlHover: Qt.rgba(1, 1, 1, 0.10),
+                checkFill: Qt.rgba(0, 0, 0, 0.22),
+                checkHover: Qt.rgba(0, 0, 0, 0.34),
+                checkMark: "#96B8B0",
+                closeFill: "#2C2B2A",
+                closeHover: "#96B8B0",
+                closeBorder: "#3F3D3B",
+                closeHoverBorder: "#96B8B0",
+                closeGlyph: "#FFFFFF",
+                closeHoverGlyph: "#1A2220",
+                overlayOpacity: 0.78,
+                menuCard: Qt.rgba(44 / 255, 42 / 255, 40 / 255, 0.65),
+                menuControl: Qt.rgba(58 / 255, 56 / 255, 54 / 255, 0.60),
+                menuCardHover: Qt.rgba(72 / 255, 70 / 255, 68 / 255, 0.68),
+                menuCardBorder: Qt.rgba(1, 1, 1, 0.10),
+                menuCardHoverBorder: "#96B8B0",
+                trayHover: Qt.rgba(58 / 255, 56 / 255, 54 / 255, 0.60),
+                sessionControl: Qt.rgba(1, 1, 1, 0.12),
+                notificationHover: Qt.rgba(1, 1, 1, 0.06),
+                notificationText: "#F5F5F5",
+                notificationTitle: "#FFFFFF",
+                notificationCloseFill: "#96B8B0",
+                notificationCloseHover: "#ACC9C2",
+                dismissGlyph: "#1A2220",
+                dismissHoverGlyph: "#0F1413",
+                inlineFill: Qt.rgba(1, 1, 1, 0.07),
+                inlineHoverFill: Qt.rgba(1, 1, 1, 0.11),
+                sidebarForeground: "#FFFFFF",
+                sidebarBackground: "#202020",
+                sidebarBorder: Qt.rgba(1, 1, 1, 0.08),
+                sidebarCardFill: Qt.rgba(34 / 255, 32 / 255, 31 / 255, 0.64),
+                sidebarCardHoverFill: Qt.rgba(46 / 255, 44 / 255, 42 / 255, 0.72),
+                sidebarCardOutline: Qt.rgba(1, 1, 1, 0.09),
+                sidebarInnerOutline: Qt.rgba(1, 1, 1, 0.16),
+                clockChipBorder: Qt.rgba(1, 1, 1, 0.14),
+                sidebarDivider: Qt.rgba(1, 1, 1, 0.08),
+                sidebarSliderTrack: Qt.rgba(1, 1, 1, 0.16),
+                sidebarButtonSelected: Qt.rgba(1, 1, 1, 0.10),
+                sidebarButtonHover: Qt.rgba(1, 1, 1, 0.08),
+                sidebarButtonRest: "transparent",
+                workspaceActive: Qt.rgba(1, 1, 1, 0.06),
+                workspaceCollapsedActive: Qt.rgba(1, 1, 1, 0.09),
+                workspaceActiveRing: Qt.rgba(1, 1, 1, 0.14),
+                workspaceHover: Qt.rgba(1, 1, 1, 0.09),
+                workspaceOutline: Qt.rgba(1, 1, 1, 0.12),
+                workspacePlaceholder: Qt.rgba(1, 1, 1, 0.28)
+            }
+        }
+        if (name === "wind-light") {
+            return {
+                translucent: true,
+                text: "#1A1A1A",
+                accent: "#426059",
+                errorText: "#C42B1C",
+                surface: "#F3EFED",
+                backSurface: "#EAE5E2",
+                border: Qt.rgba(0, 0, 0, 0.08),
+                panelSurface: Qt.rgba(246 / 255, 242 / 255, 240 / 255, 0.80),
+                modalSurface: Qt.rgba(249 / 255, 246 / 255, 244 / 255, 0.86),
+                panelBorder: Qt.rgba(0, 0, 0, 0.08),
+                modalBorder: Qt.rgba(0, 0, 0, 0.08),
+                menuSurface: Qt.rgba(249 / 255, 246 / 255, 244 / 255, 0.90),
+                menuBorder: Qt.rgba(0, 0, 0, 0.08),
+                menuRowHover: Qt.rgba(0, 0, 0, 0.045),
+                panelStops: [],
+                calendarStops: [],
+                modalStops: [],
+                cardHoverStops: [],
+                todayFill: "#426059",
+                sliderFill: "#426059",
+                sliderBubble: "#FFFFFF",
+                drawerSliderTrack: Qt.rgba(0, 0, 0, 0.10),
+                drawerToggleAlpha: 0.12,
+                drawerFill: Qt.rgba(1, 1, 1, 0.62),
+                drawerHover: Qt.rgba(1, 1, 1, 0.86),
+                drawerRowHover: Qt.rgba(0, 0, 0, 0.045),
+                fieldFocus: Qt.rgba(1, 1, 1, 0.90),
+                selectFill: Qt.rgba(1, 1, 1, 0.72),
+                controlHover: Qt.rgba(1, 1, 1, 0.86),
+                checkFill: Qt.rgba(0, 0, 0, 0.06),
+                checkHover: Qt.rgba(0, 0, 0, 0.10),
+                checkMark: "#426059",
+                closeFill: "#F2EEEC",
+                closeHover: "#426059",
+                closeBorder: "#DCD7D4",
+                closeHoverBorder: "#426059",
+                closeGlyph: "#1A1A1A",
+                closeHoverGlyph: "#FFFFFF",
+                overlayOpacity: 0.65,
+                menuCard: Qt.rgba(250 / 255, 248 / 255, 247 / 255, 0.82),
+                menuControl: Qt.rgba(1, 1, 1, 0.72),
+                menuCardHover: Qt.rgba(1, 1, 1, 0.92),
+                menuCardBorder: Qt.rgba(0, 0, 0, 0.08),
+                menuCardHoverBorder: "#426059",
+                trayHover: Qt.rgba(1, 1, 1, 0.72),
+                sessionControl: Qt.rgba(0, 0, 0, 0.06),
+                notificationHover: Qt.rgba(0, 0, 0, 0.045),
+                notificationText: "#1A1A1A",
+                notificationTitle: "#141414",
+                notificationCloseFill: "#426059",
+                notificationCloseHover: "#334C46",
+                dismissGlyph: "#FFFFFF",
+                dismissHoverGlyph: "#FFFFFF",
+                inlineFill: Qt.rgba(0, 0, 0, 0.05),
+                inlineHoverFill: Qt.rgba(0, 0, 0, 0.08),
+                sidebarForeground: "#1A1A1A",
+                sidebarBackground: "#F3EFED",
+                sidebarBorder: Qt.rgba(0, 0, 0, 0.08),
+                sidebarCardFill: Qt.rgba(246 / 255, 242 / 255, 240 / 255, 0.68),
+                sidebarCardHoverFill: Qt.rgba(1, 1, 1, 0.82),
+                sidebarCardOutline: Qt.rgba(0, 0, 0, 0.08),
+                sidebarInnerOutline: Qt.rgba(0, 0, 0, 0.14),
+                clockChipBorder: Qt.rgba(0, 0, 0, 0.12),
+                sidebarDivider: Qt.rgba(0, 0, 0, 0.08),
+                sidebarSliderTrack: Qt.rgba(0, 0, 0, 0.14),
+                sidebarButtonSelected: Qt.rgba(0, 0, 0, 0.08),
+                sidebarButtonHover: Qt.rgba(0, 0, 0, 0.05),
+                sidebarButtonRest: "transparent",
+                workspaceActive: Qt.rgba(0, 0, 0, 0.05),
+                workspaceCollapsedActive: Qt.rgba(0, 0, 0, 0.08),
+                workspaceActiveRing: Qt.rgba(0, 0, 0, 0.14),
+                workspaceHover: Qt.rgba(0, 0, 0, 0.06),
+                workspaceOutline: Qt.rgba(0, 0, 0, 0.12),
+                workspacePlaceholder: Qt.rgba(0, 0, 0, 0.28)
             }
         }
         // Default: "daylight"
