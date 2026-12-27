@@ -891,14 +891,8 @@ Item {
             if (pondControls.noInternet)
                 return "../PondShared/assets/wifi/no-internet.svg"
             let sig = Number(connections.primary.signal ?? -1)
-            if (sig < 0 && wifi.networks) {
-                for (let i = 0; i < wifi.networks.length; i++) {
-                    if (wifi.networks[i] && wifi.networks[i].connected) {
-                        sig = Number(wifi.networks[i].quality ?? 0)
-                        break
-                    }
-                }
-            }
+            if (sig < 0)
+                return "../PondShared/assets/wifi/signal-3.svg"
             if (sig >= 66)
                 return "../PondShared/assets/wifi/signal-3.svg"
             if (sig >= 33)
