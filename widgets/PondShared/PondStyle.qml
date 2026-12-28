@@ -187,6 +187,7 @@ QtObject {
     readonly property color inlineHoverFill: pal.inlineHoverFill
 
     readonly property color sidebarForeground: pal.sidebarForeground
+    readonly property color sidebarMuted: Qt.alpha(sidebarForeground, isLight ? 0.55 : 0.60)
     readonly property color sidebarBackground: pal.sidebarBackground
     readonly property color sidebarBorder: pal.sidebarBorder
     readonly property color sidebarCardFill: pal.sidebarCardFill

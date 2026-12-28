@@ -159,10 +159,6 @@ Item {
     }
 
     Component.onCompleted: watchProc.run()
-    Component.onDestruction: {
-        if (watchProc.running)
-            watchProc.kill()
-    }
 
     readonly property bool showUpdateRow: updateBannerState !== "idle"
     readonly property bool shown: showUpdateRow || activeDownloads.length > 0

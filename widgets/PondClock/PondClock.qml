@@ -201,7 +201,7 @@ Item {
     Component.onDestruction: {
         calendarPopup.hide()
         batteryPopup.hide()
-        batteryAlertWin.close()
+        batteryAlertWin.hide()
     }
 
     BatteryMonitor {
@@ -1194,7 +1194,7 @@ Item {
     }
 
     // Non-stacking, auto-dismissing Low Battery Alert Notification (10%, 5%, <=3%)
-    Window {
+    PopupWindow {
         id: batteryAlertWin
 
         readonly property bool shouldShow: pondClock.showAlertNotification

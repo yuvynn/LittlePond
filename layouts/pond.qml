@@ -207,10 +207,6 @@ Bar {
         }
     }
 
-    Process {
-        id: clockSaveProc
-    }
-
     // Minimap Pinned Apps state (persisted to pond-pinned-apps.json)
     property bool pinnedAppsEnabled: readPinnedAppsState().enabled
     property var pinnedApps: readPinnedAppsState().apps
@@ -291,10 +287,6 @@ Bar {
             return
         pinnedApps = next
         savePinnedAppsState()
-    }
-
-    Process {
-        id: pinnedAppsSaveProc
     }
 
     function _loadCatalog() {
@@ -994,10 +986,6 @@ Bar {
         customShiftTick++
     }
 
-    Process {
-        id: customCompSaveProc
-    }
-
     onHeightChanged: scheduleCustomLayout()
     onCollapseProgressChanged: recomputeCustomLayout()
     onCustomComponentsChanged: {
@@ -1254,10 +1242,6 @@ Bar {
     }
 
     Process {
-        id: widgetSaveProc
-    }
-
-    Process {
         id: widgetCfgProc
     }
 
@@ -1421,6 +1405,10 @@ Bar {
         wallpaperItems = next
     }
 
+    function wallpaperDataDir(): string {
+        return pondData.file("wallpaper") || ""
+    }
+
     function runWallpaperAction(args: var) {
         const script = wallpaperScriptPath()
         if (!script)
@@ -1428,7 +1416,13 @@ Bar {
         if (wallpaperActionProc.running)
             wallpaperActionProc.kill()
         wallpaperBusy = true
-        wallpaperActionProc.command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script].concat(args)
+        const dataDir = wallpaperDataDir()
+        const cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script]
+        if (dataDir) {
+            cmd.push("-DataDir")
+            cmd.push(dataDir)
+        }
+        wallpaperActionProc.command = cmd.concat(args)
         wallpaperActionProc.run()
     }
 
@@ -1437,11 +1431,16 @@ Bar {
     function ensureWallpaperThumbs() {
         const script = wallpaperScriptPath()
         const statePath = pondData.file("pond-wallpaper.json")
+        const dataDir = wallpaperDataDir()
         if (!script)
             return
         if (wallpaperThumbsProc.running)
             wallpaperThumbsProc.kill()
         const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Action", "thumbs"]
+        if (dataDir) {
+            args.push("-DataDir")
+            args.push(dataDir)
+        }
         if (statePath) {
             args.push("-Path")
             args.push(statePath)
@@ -1669,25 +1668,6 @@ Bar {
     }
 
     Process {
-        id: pondThemeSaveProc
-    }
-
-    Process {
-        id: keybindsSaveProc
-    }
-
-    Process {
-        id: wallpaperSaveProc
-        property bool needsThumbRefresh: false
-        onFinished: {
-            if (needsThumbRefresh) {
-                needsThumbRefresh = false
-                pondBar.ensureWallpaperThumbs()
-            }
-        }
-    }
-
-    Process {
         id: wallpaperActionProc
         format: "json"
         onFailed: pondBar.wallpaperBusy = false
@@ -1737,8 +1717,8 @@ Bar {
                 }
                 pondBar.wallpaperFiles = nextFiles
                 pondBar.rebuildWallpaperItems(null)
-                wallpaperSaveProc.needsThumbRefresh = true
                 pondBar.saveWallpaperState()
+                pondBar.ensureWallpaperThumbs()
             } else if (pendingKind === "browse-folder" || pendingKind === "scan-folder") {
                 const fld = res.folder || ""
                 if (!fld)
@@ -1751,6 +1731,7 @@ Bar {
                 fmap[fld] = rawFiles
                 pondBar.rebuildWallpaperItems(fmap)
                 pondBar.saveWallpaperState()
+                pondBar.ensureWallpaperThumbs()
             }
         }
     }
@@ -1905,6 +1886,67 @@ Bar {
     centerSlot.stretch: true
     rightSlot.stretch: false
 
+    component PondMenuItem: Item {
+        id: menuItem
+
+        required property PondStyle menuStyle
+        required property font iconFont
+        required property Window hostMenu
+        required property int itemHeight
+        required property string glyph
+        required property string label
+        property int iconSize: 13
+        signal triggered()
+
+        height: itemHeight
+
+        Rectangle {
+            anchors.fill: parent
+            radius: menuItem.menuStyle.radiusLg
+            color: itemMouse.containsMouse ? menuItem.menuStyle.drawerRowHover : "transparent"
+            Behavior on color { ColorAnimation { duration: menuItem.menuStyle.controlDuration; easing.type: Easing.OutCubic } }
+        }
+
+        Text {
+            x: 11
+            anchors.verticalCenter: parent.verticalCenter
+            width: 16
+            text: menuItem.glyph
+            textFormat: Text.PlainText
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            font.family: menuItem.iconFont.family
+            font.weight: menuItem.iconFont.weight
+            font.variableAxes: menuItem.iconFont.variableAxes
+            font.pixelSize: menuItem.iconSize
+            color: menuItem.menuStyle.text
+            opacity: itemMouse.containsMouse ? 1.0 : 0.82
+        }
+
+        Text {
+            x: 36
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - 46
+            text: menuItem.label
+            elide: Text.ElideRight
+            color: menuItem.menuStyle.text
+            font.family: menuItem.menuStyle.bodyFontFamily
+            font.weight: Font.Medium
+            font.pixelSize: menuItem.menuStyle.fontBody
+        }
+
+        MouseArea {
+            id: itemMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                menuItem.triggered()
+                menuItem.hostMenu.close()
+            }
+        }
+    }
+
     contextMenu: Component {
         Window {
             id: barMenu
@@ -1998,64 +2040,6 @@ Bar {
                     borderRadius: menuStyle.cardRadius
                 }
 
-                component PondMenuItem: Item {
-                    id: menuItem
-
-                    required property string glyph
-                    required property string label
-                    property int iconSize: 13
-                    signal triggered()
-
-                    width: menuCol.width
-                    height: barMenu.itemHeight
-
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: menuStyle.radiusLg
-                        color: itemMouse.containsMouse ? menuStyle.drawerRowHover : "transparent"
-                        Behavior on color { ColorAnimation { duration: menuStyle.controlDuration; easing.type: Easing.OutCubic } }
-                    }
-
-                    Text {
-                        x: 11
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 16
-                        text: menuItem.glyph
-                        textFormat: Text.PlainText
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        font.family: barMenu.bar.theme.bar.iconFont.family
-                        font.weight: barMenu.bar.theme.bar.iconFont.weight
-                        font.variableAxes: barMenu.bar.theme.bar.iconFont.variableAxes
-                        font.pixelSize: menuItem.iconSize
-                        color: menuStyle.text
-                        opacity: itemMouse.containsMouse ? 1.0 : 0.82
-                    }
-
-                    Text {
-                        x: 36
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 46
-                        text: menuItem.label
-                        elide: Text.ElideRight
-                        color: menuStyle.text
-                        font.family: menuStyle.bodyFontFamily
-                        font.weight: Font.Medium
-                        font.pixelSize: menuStyle.fontBody
-                    }
-
-                    MouseArea {
-                        id: itemMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            menuItem.triggered()
-                            barMenu.close()
-                        }
-                    }
-                }
-
                 Column {
                     id: menuCol
                     x: barMenu.menuPadding
@@ -2064,18 +2048,33 @@ Bar {
                     spacing: 0
 
                     PondMenuItem {
+                        width: menuCol.width
+                        menuStyle: menuStyle
+                        iconFont: barMenu.bar.theme.bar.iconFont
+                        hostMenu: barMenu
+                        itemHeight: barMenu.itemHeight
                         glyph: "\ue70f"
                         label: "Customize Sidebar"
                         onTriggered: barMenu.bar.requestSettingsPage("customize")
                     }
 
                     PondMenuItem {
+                        width: menuCol.width
+                        menuStyle: menuStyle
+                        iconFont: barMenu.bar.theme.bar.iconFont
+                        hostMenu: barMenu
+                        itemHeight: barMenu.itemHeight
                         glyph: "\uf120"
                         label: "Task Manager"
                         onTriggered: taskManager.start()
                     }
 
                     PondMenuItem {
+                        width: menuCol.width
+                        menuStyle: menuStyle
+                        iconFont: barMenu.bar.theme.bar.iconFont
+                        hostMenu: barMenu
+                        itemHeight: barMenu.itemHeight
                         glyph: "\ue722"
                         label: "Take Screenshot"
                         onTriggered: barMenu.bar.context.screenshot()
@@ -2095,18 +2094,33 @@ Bar {
                     }
 
                     PondMenuItem {
+                        width: menuCol.width
+                        menuStyle: menuStyle
+                        iconFont: barMenu.bar.theme.bar.iconFont
+                        hostMenu: barMenu
+                        itemHeight: barMenu.itemHeight
                         glyph: barMenu.bar.context.autoHide ? "\ue718" : "\ue77a"
                         label: barMenu.bar.context.autoHide ? "Disable Auto Hide" : "Enable Auto Hide"
                         onTriggered: barMenu.bar.context.autoHide = !barMenu.bar.context.autoHide
                     }
 
                     PondMenuItem {
+                        width: menuCol.width
+                        menuStyle: menuStyle
+                        iconFont: barMenu.bar.theme.bar.iconFont
+                        hostMenu: barMenu
+                        itemHeight: barMenu.itemHeight
                         glyph: "\ue72c"
                         label: "Reload Bar"
                         onTriggered: barMenu.bar.context.reload()
                     }
 
                     PondMenuItem {
+                        width: menuCol.width
+                        menuStyle: menuStyle
+                        iconFont: barMenu.bar.theme.bar.iconFont
+                        hostMenu: barMenu
+                        itemHeight: barMenu.itemHeight
                         glyph: "\ue8bb"
                         iconSize: 11
                         label: "Exit"

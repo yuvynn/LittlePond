@@ -489,8 +489,6 @@ Item {
         triggerTrackLookup()
     }
     Component.onDestruction: {
-        if (fetchProc.running)
-            fetchProc.kill()
         if (lyricsPopup) {
             lyricsPopup.hide()
             lyricsPopup.destroy()

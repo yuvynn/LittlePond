@@ -3,6 +3,7 @@ param(
     [ValidateSet("gradient", "set", "current", "browse-file", "browse-folder", "scan-folder", "thumbs")]
     [string]$Action,
     [string]$Path = "",
+    [string]$DataDir = "",
     [switch]$Force
 )
 
@@ -49,11 +50,15 @@ if (-not ([System.Management.Automation.PSTypeName]"PondWallpaperApi").Type) {
     Add-Type -TypeDefinition $helperCode
 }
 
-$localYasb = Join-Path $env:LOCALAPPDATA "YASB"
-if (-not (Test-Path $localYasb)) {
-    New-Item -ItemType Directory -Path $localYasb -Force | Out-Null
+$storageDir = if ($DataDir -and $DataDir.Trim().Length -gt 0) {
+    $DataDir.Trim()
+} else {
+    Join-Path $env:TEMP "yasb-pond-wallpaper"
 }
-$gradientPath = Join-Path $localYasb "pond-daylight-wallpaper.png"
+if (-not (Test-Path -LiteralPath $storageDir)) {
+    New-Item -ItemType Directory -Path $storageDir -Force | Out-Null
+}
+$gradientPath = Join-Path $storageDir "pond-daylight-wallpaper.png"
 
 function LerpColor([int[]]$a, [int[]]$b, [double]$t) {
     $r = [int][Math]::Round($a[0] + ($b[0] - $a[0]) * $t)
@@ -218,7 +223,7 @@ switch ($Action) {
     }
     "thumbs" {
         Add-Type -AssemblyName System.Drawing
-        $thumbDir = Join-Path $localYasb "pond-wp-thumbs"
+        $thumbDir = Join-Path $storageDir "pond-wp-thumbs"
         if (-not (Test-Path -LiteralPath $thumbDir)) {
             New-Item -ItemType Directory -Path $thumbDir -Force | Out-Null
         }

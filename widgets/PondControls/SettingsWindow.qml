@@ -6,6 +6,7 @@ import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Shapes
 import Yasb
+import Yasb.Common
 import Yasb.Themes
 import "../PondShared"
 import "../PondShared/WinAccent"
@@ -15,7 +16,7 @@ import "../PondCustomComponents"
 // Includes: Top System Tray, 2x2 Category Grid (Appearance, Bluetooth, System, Information),
 // 4 Power Menu SessionButtons (Lock screen, Sleep, Restart, Power off),
 // Right-edge Vertical Power Profile Selector, and modal subpages.
-Window {
+PopupWindow {
     id: win
 
     required property PondStyle style
