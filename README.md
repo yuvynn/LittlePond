@@ -1,18 +1,34 @@
 # LittlePond
 
-A sidebar theme for **YASB 3.0** inspired by **Pond**. LittlePond brings a floating card-stack sidebar with smooth transitions between **Expanded** (`156px`) and **Compact** (`48px`) modes, complete with Pond's signature color palettes and interactive Windows system control popups.
+A sidebar theme for **YASB 3.0** inspired by **Pond**. LittlePond brings a floating card-stack sidebar with smooth transitions between **Expanded** and **Compact** modes, complete with Pond's signature color palettes, custom components, and interactive Windows system popups.
 
 ## ✨ Widgets & Features
 
-- **PondClock** — Displays time, date, and a battery strip, with a calendar and battery details flyout.
-- **PondWeather** — Compact weather card with a multi-day forecast and location picker flyout.
-- **PondMinimap** — Spatial minimap-style taskbar and virtual desktop switcher.
-- **PondMedia** — Media player card with album art, title/artist info, and playback controls on hover.
-- **PondNotifications** — Notification summary with transient banners and a Notification Center flyout.
-- **PondQuickBar** — Quick action buttons: **Microphone Mute**, **Do Not Disturb (DND)**, and **Pomodoro Timer** (left-click for settings/controls popup, right-click to quick start/pause).
-- **PondSystem** — Real-time CPU usage, CPU temperature, and RAM usage monitor.
-- **PondControls** — Quick controls for **Wi-Fi** (hover for live upload/download speeds, click for network popup), **Audio/Mixer** (hover for inline volume slider), **Settings & Power Menu** (theme switcher, keybinds, dynamic daylight/custom wallpaper, system info), and a sidebar **Collapse/Expand** toggle.
-- **Built-in Themes** — Supports 5 Pond theme variants: `wisteria` (default), `north`, `hazel`, `daylight`, and `unthemed`.
+### Essentials (Sidebar Core)
+- **Clock** — Live digital time, date chip, battery strip, and calendar/battery details flyout (12h/24h support).
+- **Minimap** — Spatial virtual desktops, live window switcher, pinned apps, and optional LeopardWM integration.
+- **Now Playing (Media)** — Active media artwork, scrolling track info, and playback controls on hover.
+- **Notifications** — Notification counter badge, recent app icons, transient banners, and Notification Center flyout.
+- **Controls** — Quick **Wi-Fi** (live upload/download speeds & network popup), **Audio/Mixer** (inline volume slider), **Settings & Power Menu**, and a smooth **Expanded ↔ Compact** sidebar toggle.
+
+### Custom Components (Configurable in Settings)
+- **Custom Clocks (6 styles)** — *Chronograph* (3 live telemetry subdials), *Baroque Rabbit*, *Aura Ring*, *Sacred Geometry*, *Orbit Digital*, and *Bauhaus Dial*, with 6 color palettes (*Obsidian*, *Ivory*, *Brass*, *Wisteria*, *Sage*, *Ember*).
+- **Editorial Weather & Synced Lyrics** — Conversational sans + serif weather card and auto-showing synced song lyrics with delay sync controls.
+- **System Telemetry (8 styles)** — Live CPU, GPU, RAM, and Battery meters in *Trio Gauges*, *Isometric Cubes*, *Folded Track*, *Ribbon Meter*, *Radar Gauge*, *Botanical Vine*, *Cross Pipes*, and *Loop Pipes*.
+
+### Utility Widgets
+- **Weather** — Compact weather card with humidity and multi-day forecast popup.
+- **Bluetooth Battery** — Auto-shows battery rings for connected Bluetooth devices.
+- **Quick Bar** — Quick Do Not Disturb (DND) toggle, Pomodoro timer, and battery status pill.
+- **Screenshot** — Auto-surfacing screenshot preview card with quick re-copy and drag-and-drop support.
+- **OBS Studio** — Quick recording and streaming controls with live timer.
+- **Todo** — Quick task checklist popup right on your sidebar.
+
+### System Tools & Customization
+- **Quick Launch** — Floating app and Winget package launcher (`Alt+Space` by default) with customizable search scopes and usage sorting.
+- **Key Overlay** — Live on-screen keystroke display toggled by a configurable hotkey.
+- **Install & Update Indicators** — Shared sidebar progress cards for active downloads/installs/updates and selectable Terminal Indicator loader styles (*Square*, *Hourglass*, *Sprout*, *Flower*).
+- **Themes, Wallpapers & Idle Fade** — 7 built-in themes (`wisteria` default, `north`, `hazel`, `daylight`, `unthemed`, `wind`, `wind-light`), dynamic daylight gradient & custom wallpapers, custom keybinds, and configurable sidebar/screen idle fade.
 
 ## 📋 Prerequisites
 
@@ -24,16 +40,21 @@ Make sure the following are ready before installing LittlePond:
 
 ## 🚀 Installation
 
-1. **Backup Existing Config** — Back up your current `%USERPROFILE%\.config\yasb` directory before overwriting any files.
+### Option 1: Via YASB Addons (Recommended)
+Install directly from YASB Addons or using `yasbc`:
+```powershell
+yasbc addons install yuvynn.littlepond
+```
+*(Or install from the GitHub URL: `yasbc addons install https://github.com/yuvynn/LittlePond`.)*
 
+### Option 2: Manual Installation
+1. **Backup Existing Config** — Back up your current `%USERPROFILE%\.config\yasb` directory before overwriting any files.
 2. **Clone this repository** into your YASB config directory:
    ```powershell
    git clone https://github.com/yuvynn/LittlePond.git "$env:USERPROFILE\.config\yasb"
    ```
-   *(Or download as a ZIP, extract it, and copy `config.yaml`, `layouts/`, `themes/`, and `widgets/` into `%USERPROFILE%\.config\yasb`.)*
-
-3. **Choose a theme (optional)** — `config.yaml` defaults to `theme: wisteria`. You can change it in `config.yaml` (`north`, `hazel`, `wisteria`, `daylight`, `unthemed`) or switch themes directly from the **Settings** menu in the sidebar.
-
+   *(Or download as a ZIP, extract it, and copy `config.yaml`, `manifest.json`, `layouts/`, `themes/`, and `widgets/` into `%USERPROFILE%\.config\yasb`.)*
+3. **Choose a theme (optional)** — `config.yaml` defaults to `theme: wisteria`. You can change it in `config.yaml` (`north`, `hazel`, `wisteria`, `daylight`, `unthemed`, `wind`, `wind-light`) or switch themes directly from the **Settings** menu in the sidebar.
 4. **Start or reload YASB 3.0** via the YASB app or CLI:
    ```powershell
    yasbc reload

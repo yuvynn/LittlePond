@@ -23,9 +23,9 @@ bars:
     backdrop: true
     widgets:
       left:
-        - PondClock
-        - PondMinimap
-        - PondMedia
-        - PondNotifications
+        - Clock
+        - Minimap
+        - Media
+        - Notifications
       right:
-        - PondControls
+        - Controls

@@ -24,3 +24,5 @@ pond-widgets.json
 Thumbs.db
 desktop.ini
 __pycache__/
+*.pyc
+*.zip

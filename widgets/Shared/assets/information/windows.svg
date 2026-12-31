@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="136" height="60" viewBox="0 0 136 60" fill="none">
+  <defs>
+    <mask id="winWordmarkClip" maskUnits="userSpaceOnUse" x="0" y="0" width="136" height="60">
+      <g>
+        <!-- Enlarged bold italic WIN wordmark matching PondOS ARCH scanline geometry -->
+        <path d="M0.0 0.0L14.62 0.0L15.06 35.85L24.86 0.0L37.29 0.0L37.73 35.85L48.26 0.0L62.15 0.0L43.87 60.0L28.52 60.0L27.35 28.54L17.55 60.0L2.19 60.0Z" fill="#ffffff"/>
+        <path d="M67.27 0.0L83.35 0.0L72.83 60.0L56.74 60.0Z" fill="#ffffff"/>
+        <path d="M89.2 0.0L105.29 0.0L114.06 32.93L119.91 0.0L136.0 0.0L125.47 60.0L109.38 60.0L100.61 27.07L94.76 60.0L78.68 60.0Z" fill="#ffffff"/>
+      </g>
+    </mask>
+  </defs>
+  <g mask="url(#winWordmarkClip)">
+    <path d="M136 2.6H0V0.0H136V2.6ZM136 7.8H0V5.2H136V7.8ZM136 13.0H0V10.4H136V13.0ZM136 18.2H0V15.6H136V18.2ZM136 23.4H0V20.8H136V23.4ZM136 28.6H0V26.0H136V28.6ZM136 33.8H0V31.2H136V33.8ZM136 39.0H0V36.4H136V39.0ZM136 44.2H0V41.6H136V44.2ZM136 49.4H0V46.8H136V49.4ZM136 54.6H0V52.0H136V54.6ZM136 59.8H0V57.2H136V59.8Z" fill="white" fill-opacity="0.5"/>
+  </g>
+</svg>

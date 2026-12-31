@@ -1,9 +1,10 @@
 import QtQuick
 import Yasb
 import Yasb.Bar
-import "../widgets/PondShared"
-import "../widgets/PondShared/WinAccent"
-import "../widgets/PondCustomComponents"
+import Yasb.Common
+import "../widgets/Shared"
+import "../widgets/Shared/WinAccent"
+import "../widgets/CustomComponents"
 
 // PondOS floating card-stack sidebar layout for YASB 3.0.
 // Supports dynamic expanded (156px) <-> compact (48px) mode backed by config.yaml thickness.
@@ -16,6 +17,22 @@ Bar {
         const raw = FileStore.read(FileStore.resolve("config.yaml"))
         const m = raw ? raw.match(/^\s*thickness:\s*(\d+)/m) : null
         return m ? Number(m[1]) <= 64 : false
+    }
+
+    function _consumeBootTransition(): string {
+        const raw = pondData.read("pond-collapse-transition.json")
+        if (!raw || raw.trim().length === 0)
+            return ""
+        pondData.write("pond-collapse-transition.json", "")
+        try {
+            const parsed = JSON.parse(raw)
+            if (parsed && typeof parsed === "object") {
+                const age = Date.now() - Number(parsed.ts || 0)
+                if (age >= -1000 && age < 4000 && (parsed.kind === "expand" || parsed.kind === "collapse"))
+                    return parsed.kind
+            }
+        } catch (e) {}
+        return ""
     }
 
     function readSavedWindScheme(): string {
@@ -70,13 +87,17 @@ Bar {
         customPopupRequested(popupKind, anchorItem)
     }
 
+    readonly property bool _configuredCollapsed: readConfiguredCollapsed()
+    readonly property string _bootTransitionKind: _consumeBootTransition()
+    property bool _pendingExpandAnim: !_configuredCollapsed && _bootTransitionKind === "expand"
+    readonly property bool _skipHeavyStartupTasks: _bootTransitionKind === "expand" || _bootTransitionKind === "collapse"
+
     property bool animReady: false
-    property bool collapsed: readConfiguredCollapsed()
+    property bool collapsed: _pendingExpandAnim ? true : _configuredCollapsed
     property real collapseProgress: collapsed ? 1 : 0
     property string activePopup: ""
     property string windColorScheme: readSavedWindScheme()
     property string activePondTheme: readSavedPondTheme()
-    property bool sawLowBatteryBlurLoss: false
 
     WindowsTheme {
         id: winTheme
@@ -121,6 +142,8 @@ Bar {
 
     readonly property var defaultKeybinds: ({
         settings: "",
+        quicklaunch: "alt+space",
+        keyoverlay: "",
         systray: "",
         appearance: "",
         wallpaper: "",
@@ -200,11 +223,149 @@ Bar {
             pondData.write("pond-clock.json", JSON.stringify({ hour24: next }))
         }
         // Keep Clock essential component config in sync
-        const clk = findCustomComponentByType("widget:PondClock")
+        const clk = findCustomComponentByType("widget:Clock")
         if (clk && (!clk.config || !!clk.config.hour24 !== next)) {
             const merged = Object.assign({}, clk.config || ({}), { hour24: next })
             updateCustomComponent(clk.id, merged)
         }
+    }
+
+    // Background update download/check opt-out state (persisted to pond-updates.json)
+    property bool backgroundUpdatesEnabled: readBackgroundUpdatesEnabled()
+
+    function readBackgroundUpdatesEnabled(): bool {
+        const raw = pondData.read("pond-updates.json")
+        if (raw && raw.trim().length > 0) {
+            try {
+                const parsed = JSON.parse(raw)
+                if (parsed && typeof parsed === "object" && "background" in parsed)
+                    return !!parsed.background
+            } catch (e) {}
+        }
+        return true
+    }
+
+    function setBackgroundUpdatesEnabled(enabled: bool) {
+        const next = !!enabled
+        if (backgroundUpdatesEnabled !== next) {
+            backgroundUpdatesEnabled = next
+            pondData.write("pond-updates.json", JSON.stringify({ background: next }))
+        }
+    }
+
+    // Sidebar & Screen Idle Fade state (persisted to pond-idle.json)
+    property bool sidebarIdleFadeEnabled: readIdleFadeState().sidebarFade
+    property int screenIdleTimeoutSec: readIdleFadeState().screenTimeoutSec
+
+    function readIdleFadeState(): var {
+        const raw = pondData.read("pond-idle.json")
+        if (raw && raw.trim().length > 0) {
+            try {
+                const parsed = JSON.parse(raw)
+                if (parsed && typeof parsed === "object") {
+                    const sf = ("sidebarFade" in parsed) ? !!parsed.sidebarFade : false
+                    const st = Math.max(0, Math.min(3600, Math.round(Number(parsed.screenTimeoutSec || 0))))
+                    return { sidebarFade: sf, screenTimeoutSec: st }
+                }
+            } catch (e) {}
+        }
+        return { sidebarFade: false, screenTimeoutSec: 0 }
+    }
+
+    function saveIdleFadeState() {
+        pondData.write("pond-idle.json", JSON.stringify({
+            sidebarFade: sidebarIdleFadeEnabled,
+            screenTimeoutSec: screenIdleTimeoutSec
+        }))
+    }
+
+    function setSidebarIdleFadeEnabled(enabled: bool) {
+        const next = !!enabled
+        if (sidebarIdleFadeEnabled !== next) {
+            sidebarIdleFadeEnabled = next
+            saveIdleFadeState()
+        }
+    }
+
+    function setScreenIdleTimeoutSec(secs: int) {
+        const next = Math.max(0, Math.min(3600, Math.round(secs)))
+        if (screenIdleTimeoutSec !== next) {
+            screenIdleTimeoutSec = next
+            saveIdleFadeState()
+        }
+    }
+
+    // Minimap Terminal Indicator loader variant (1=Square, 2=Hourglass, 3=Sprout, 4=Flower)
+    property int terminalLoaderVariant: readTerminalLoaderVariant()
+
+    function readTerminalLoaderVariant(): int {
+        const raw = pondData.read("pond-minimap-terminal.json")
+        if (raw && raw.trim().length > 0) {
+            try {
+                const parsed = JSON.parse(raw)
+                if (parsed && typeof parsed === "object" && "variant" in parsed)
+                    return Math.max(1, Math.min(4, Math.round(Number(parsed.variant) || 1)))
+            } catch (e) {}
+        }
+        return 1
+    }
+
+    function setTerminalLoaderVariant(variant: int) {
+        const next = Math.max(1, Math.min(4, Math.round(variant)))
+        if (terminalLoaderVariant !== next) {
+            terminalLoaderVariant = next
+            pondData.write("pond-minimap-terminal.json", JSON.stringify({ variant: next }))
+        }
+    }
+
+    // Shared Installs & Updates Sidebar Card Jobs (matching shell/installs/State.qml)
+    property var installJobs: []
+
+    function startInstallJob(jobId: string, name: string, icon: string, removal: bool) {
+        if (!jobId)
+            return
+        const list = (installJobs || []).filter(j => j && j.jobId !== jobId)
+        list.push({
+            jobId: String(jobId),
+            name: String(name || jobId),
+            icon: String(icon || ""),
+            status: removal ? "uninstalling" : "installing",
+            progress: -1,
+            removal: !!removal,
+            ts: Date.now()
+        })
+        installJobs = list
+    }
+
+    function updateInstallJob(jobId: string, status: string, progress: real) {
+        const cur = installJobs || []
+        const idx = cur.findIndex(j => j && j.jobId === jobId)
+        if (idx < 0)
+            return
+        const next = cur.slice()
+        next[idx] = Object.assign({}, cur[idx], {
+            status: status,
+            progress: progress
+        })
+        installJobs = next
+    }
+
+    function finishInstallJob(jobId: string, success: bool) {
+        const cur = installJobs || []
+        const idx = cur.findIndex(j => j && j.jobId === jobId)
+        if (idx < 0)
+            return
+        const job = cur[idx]
+        const next = cur.slice()
+        next[idx] = Object.assign({}, job, {
+            status: success ? (job.removal ? "uninstalled" : "installed") : "failed",
+            progress: success ? 1 : 0
+        })
+        installJobs = next
+    }
+
+    function dismissInstallJob(jobId: string) {
+        installJobs = (installJobs || []).filter(j => j && j.jobId !== jobId)
     }
 
     // Minimap Pinned Apps state (persisted to pond-pinned-apps.json)
@@ -242,7 +403,7 @@ Bar {
             savePinnedAppsState()
         }
         // Keep Minimap essential component config in sync
-        const mini = findCustomComponentByType("widget:PondMinimap")
+        const mini = findCustomComponentByType("widget:Minimap")
         if (mini && (!mini.config || (mini.config.pinnedAppsEnabled !== false) !== next)) {
             const merged = Object.assign({}, mini.config || ({}), { pinnedAppsEnabled: next })
             updateCustomComponent(mini.id, merged)
@@ -289,8 +450,243 @@ Bar {
         savePinnedAppsState()
     }
 
+    // Quick Launch state (persisted to pond-quicklaunch.json)
+    readonly property var defaultQuickLaunchScopes: [
+        "~\\AppData\\Roaming\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar",
+        "~\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu",
+        "~\\Desktop",
+        "C:\\ProgramData\\Microsoft\\Windows\\Start Menu",
+        "C:\\Users\\Public\\Desktop"
+    ]
+    property bool quickLaunchEnabled: readQuickLaunchState().enabled
+    property var quickLaunchTopApps: readQuickLaunchState().topApps
+    property var quickLaunchUsage: readQuickLaunchState().usage
+    property var quickLaunchScopes: readQuickLaunchState().scopes
+
+    function readQuickLaunchState(): var {
+        const raw = pondData.read("pond-quicklaunch.json")
+        if (raw && raw.trim().length > 0) {
+            try {
+                const parsed = JSON.parse(raw)
+                if (parsed && typeof parsed === "object") {
+                    const en = ("enabled" in parsed) ? !!parsed.enabled : true
+                    const tops = Array.isArray(parsed.topApps)
+                        ? parsed.topApps.filter(a => a && typeof a === "object" && typeof a.id === "string" && a.id.length > 0).slice(0, 3)
+                        : []
+                    const usage = (parsed.usage && typeof parsed.usage === "object" && !Array.isArray(parsed.usage))
+                        ? parsed.usage
+                        : ({})
+                    const scopes = Array.isArray(parsed.scopes)
+                        ? parsed.scopes.filter(s => typeof s === "string" && s.trim().length > 0)
+                        : defaultQuickLaunchScopes.slice()
+                    return { enabled: en, topApps: tops, usage: usage, scopes: scopes }
+                }
+            } catch (e) {}
+        }
+        return { enabled: true, topApps: [], usage: ({}), scopes: defaultQuickLaunchScopes.slice() }
+    }
+
+    function saveQuickLaunchState() {
+        pondData.write("pond-quicklaunch.json", JSON.stringify({
+            enabled: quickLaunchEnabled,
+            topApps: quickLaunchTopApps,
+            usage: quickLaunchUsage,
+            scopes: quickLaunchScopes
+        }))
+    }
+
+    function addQuickLaunchScope(folderPath: string) {
+        const cleaned = String(folderPath || "").trim()
+        if (cleaned === "")
+            return
+        const low = cleaned.toLowerCase()
+        const cur = quickLaunchScopes || []
+        for (let i = 0; i < cur.length; i++) {
+            if (String(cur[i]).trim().toLowerCase() === low)
+                return
+        }
+        const next = cur.slice()
+        next.push(cleaned)
+        quickLaunchScopes = next
+        saveQuickLaunchState()
+    }
+
+    function removeQuickLaunchScope(folderPath: string) {
+        const low = String(folderPath || "").trim().toLowerCase()
+        const cur = quickLaunchScopes || []
+        const next = cur.filter(s => String(s).trim().toLowerCase() !== low)
+        if (next.length === cur.length)
+            return
+        quickLaunchScopes = next
+        saveQuickLaunchState()
+    }
+
+    function setQuickLaunchEnabled(enabled: bool) {
+        const next = !!enabled
+        if (quickLaunchEnabled !== next) {
+            quickLaunchEnabled = next
+            saveQuickLaunchState()
+        }
+    }
+
+    function isQuickLaunchTopApp(appId: string): bool {
+        if (!appId)
+            return false
+        const low = String(appId).toLowerCase()
+        for (let i = 0; i < quickLaunchTopApps.length; i++) {
+            if (quickLaunchTopApps[i] && String(quickLaunchTopApps[i].id || "").toLowerCase() === low)
+                return true
+        }
+        return false
+    }
+
+    function toggleQuickLaunchTopApp(appObj: var) {
+        if (!appObj || !appObj.id)
+            return
+        const low = String(appObj.id).toLowerCase()
+        const idx = quickLaunchTopApps.findIndex(a => a && String(a.id || "").toLowerCase() === low)
+        const next = quickLaunchTopApps.slice()
+        if (idx >= 0) {
+            next.splice(idx, 1)
+        } else {
+            if (next.length >= 3)
+                next.shift()
+            next.push({
+                id: String(appObj.id),
+                name: String(appObj.name || ""),
+                target: String(appObj.target || ""),
+                arguments: String(appObj.arguments || ""),
+                kind: String(appObj.kind || "")
+            })
+        }
+        quickLaunchTopApps = next
+        saveQuickLaunchState()
+    }
+
+    function removeQuickLaunchTopApp(appId: string) {
+        if (!appId)
+            return
+        const low = String(appId).toLowerCase()
+        const next = quickLaunchTopApps.filter(a => a && String(a.id || "").toLowerCase() !== low)
+        if (next.length === quickLaunchTopApps.length)
+            return
+        quickLaunchTopApps = next
+        saveQuickLaunchState()
+    }
+
+    function recordQuickLaunchUsage(appId: string, appName: string) {
+        const key = String(appId || appName || "").trim().toLowerCase()
+        if (!key)
+            return
+        const next = Object.assign({}, quickLaunchUsage || ({}))
+        const prev = next[key] && typeof next[key] === "object" ? next[key] : ({ count: 0 })
+        next[key] = {
+            id: String(appId || prev.id || ""),
+            name: String(appName || prev.name || ""),
+            count: Number(prev.count || 0) + 1,
+            lastUsed: Date.now()
+        }
+        quickLaunchUsage = next
+        saveQuickLaunchState()
+    }
+
+    // Key Overlay state (persisted to pond-keyoverlay.json)
+    readonly property var _initialKeyOverlayState: readKeyOverlayState()
+    property bool keyOverlayEnabled: _initialKeyOverlayState.enabled
+    property string keyOverlaySize: _initialKeyOverlayState.size
+    property string keyOverlayShape: _initialKeyOverlayState.shape
+    property string keyOverlayMode: _initialKeyOverlayState.mode
+    property int keyOverlayDuration: _initialKeyOverlayState.duration
+    property int keyOverlayBottomOffset: _initialKeyOverlayState.bottomOffset
+    property bool keyOverlayAccentModifiers: _initialKeyOverlayState.accentModifiers
+    property bool keyOverlayShowRepeat: _initialKeyOverlayState.showRepeat
+    property bool keyOverlayHighContrast: _initialKeyOverlayState.highContrast
+    property bool keyOverlayShowMouse: _initialKeyOverlayState.showMouse
+
+    function readKeyOverlayState(): var {
+        const def = {
+            enabled: false,
+            size: "medium",
+            shape: "rounded",
+            mode: "all",
+            duration: 2000,
+            bottomOffset: 44,
+            accentModifiers: true,
+            showRepeat: true,
+            highContrast: true,
+            showMouse: true
+        }
+        const raw = pondData.read("pond-keyoverlay.json")
+        if (raw && raw.trim().length > 0) {
+            try {
+                const parsed = JSON.parse(raw)
+                if (parsed && typeof parsed === "object") {
+                    const sz = ["small", "medium", "large"].includes(parsed.size) ? parsed.size : def.size
+                    const sh = ["rounded", "pill", "keycap", "sharp"].includes(parsed.shape) ? parsed.shape : def.shape
+                    const md = ["all", "shortcuts"].includes(parsed.mode) ? parsed.mode : def.mode
+                    const dur = Number(parsed.duration)
+                    const off = Number(parsed.bottomOffset)
+                    return {
+                        enabled: ("enabled" in parsed) ? !!parsed.enabled : def.enabled,
+                        size: sz,
+                        shape: sh,
+                        mode: md,
+                        duration: (dur >= 500 && dur <= 8000) ? Math.round(dur) : def.duration,
+                        bottomOffset: (off >= 8 && off <= 240) ? Math.round(off) : def.bottomOffset,
+                        accentModifiers: ("accentModifiers" in parsed) ? !!parsed.accentModifiers : def.accentModifiers,
+                        showRepeat: ("showRepeat" in parsed) ? !!parsed.showRepeat : def.showRepeat,
+                        highContrast: ("highContrast" in parsed) ? !!parsed.highContrast : def.highContrast,
+                        showMouse: ("showMouse" in parsed) ? !!parsed.showMouse : def.showMouse
+                    }
+                }
+            } catch (e) {}
+        }
+        return def
+    }
+
+    function saveKeyOverlayState() {
+        pondData.write("pond-keyoverlay.json", JSON.stringify({
+            enabled: keyOverlayEnabled,
+            size: keyOverlaySize,
+            shape: keyOverlayShape,
+            mode: keyOverlayMode,
+            duration: keyOverlayDuration,
+            bottomOffset: keyOverlayBottomOffset,
+            accentModifiers: keyOverlayAccentModifiers,
+            showRepeat: keyOverlayShowRepeat,
+            highContrast: keyOverlayHighContrast,
+            showMouse: keyOverlayShowMouse
+        }))
+    }
+
+    function updateKeyOverlay(patch: var) {
+        if (!patch || typeof patch !== "object")
+            return
+        if ("enabled" in patch) keyOverlayEnabled = !!patch.enabled
+        if ("size" in patch && ["small", "medium", "large"].includes(patch.size)) keyOverlaySize = patch.size
+        if ("shape" in patch && ["rounded", "pill", "keycap", "sharp"].includes(patch.shape)) keyOverlayShape = patch.shape
+        if ("mode" in patch && ["all", "shortcuts"].includes(patch.mode)) keyOverlayMode = patch.mode
+        if ("duration" in patch) {
+            const d = Math.round(Number(patch.duration))
+            if (d >= 500 && d <= 8000) keyOverlayDuration = d
+        }
+        if ("bottomOffset" in patch) {
+            const o = Math.round(Number(patch.bottomOffset))
+            if (o >= 8 && o <= 240) keyOverlayBottomOffset = o
+        }
+        if ("accentModifiers" in patch) keyOverlayAccentModifiers = !!patch.accentModifiers
+        if ("showRepeat" in patch) keyOverlayShowRepeat = !!patch.showRepeat
+        if ("highContrast" in patch) keyOverlayHighContrast = !!patch.highContrast
+        if ("showMouse" in patch) keyOverlayShowMouse = !!patch.showMouse
+        saveKeyOverlayState()
+    }
+
+    function toggleKeyOverlay() {
+        updateKeyOverlay({ enabled: !keyOverlayEnabled })
+    }
+
     function _loadCatalog() {
-        const comp = Qt.createComponent(Qt.resolvedUrl("../widgets/PondCustomComponents/CustomCatalog.qml?rev=20261225_01"))
+        const comp = Qt.createComponent(Qt.resolvedUrl("../widgets/CustomComponents/CustomCatalog.qml?rev=20261231_03"))
         if (comp.status === Component.Ready)
             return comp.createObject(pondBar)
         return fallbackCatalog
@@ -305,8 +701,8 @@ Bar {
     function isEssentialType(t: string): bool {
         if (customCatalog && ("isEssentialWidget" in customCatalog))
             return customCatalog.isEssentialWidget(t)
-        return t === "widget:PondClock" || t === "widget:PondMinimap" || t === "widget:PondMedia"
-            || t === "widget:PondNotifications" || t === "widget:PondControls"
+        return t === "widget:Clock" || t === "widget:Minimap" || t === "widget:Media"
+            || t === "widget:Notifications" || t === "widget:Controls"
     }
 
     // --- Unified Sidebar Components (Essentials + Clocks/Utility/Widgets, interleaved real-time layout, 0ms YASB reload) ---
@@ -349,13 +745,32 @@ Bar {
     }
 
     CustomTelemetry {
-        id: barCustomTelemetry
+        id: fallbackBarTelemetry
         fastSweep: pondBar.customNeedsFastSweep
+    }
+
+    readonly property var barCustomTelemetry: _loadBarTelemetry()
+
+    function _loadBarTelemetry() {
+        const comp = Qt.createComponent(Qt.resolvedUrl("../widgets/CustomComponents/CustomTelemetry.qml?rev=20261229_01"))
+        if (comp.status === Component.Ready) {
+            const obj = comp.createObject(pondBar)
+            if (obj)
+                return obj
+        }
+        return fallbackBarTelemetry
+    }
+
+    Binding {
+        target: pondBar.barCustomTelemetry
+        property: "fastSweep"
+        value: pondBar.customNeedsFastSweep
+        when: pondBar.barCustomTelemetry !== null
     }
 
     function _buildEssentialMap(list: var): var {
         const map = ({})
-        const defs = ["PondClock", "PondMinimap", "PondMedia", "PondNotifications", "PondControls"]
+        const defs = ["Clock", "Minimap", "Media", "Notifications", "Controls"]
         for (let i = 0; i < defs.length; i++) {
             const wName = defs[i]
             const wType = "widget:" + wName
@@ -450,6 +865,31 @@ Bar {
         return null
     }
 
+    function _migrateLegacyWidgetType(t: string): string {
+        const map = {
+            "widget:PondBluetoothBattery": "widget:BluetoothBattery",
+            "widget:PondClock": "widget:Clock",
+            "widget:PondControls": "widget:Controls",
+            "widget:PondLyrics": "widget:Lyrics",
+            "widget:PondMedia": "widget:Media",
+            "widget:PondMinimap": "widget:Minimap",
+            "widget:PondNotifications": "widget:Notifications",
+            "widget:PondObs": "widget:Obs",
+            "widget:PondQuickBar": "widget:QuickBar",
+            "widget:PondTodo": "widget:Todo",
+            "widget:PondWeather": "widget:Weather"
+        }
+        return (t in map) ? map[t] : t
+    }
+
+    function _migrateLegacyInstanceId(rawId: string, normType: string): string {
+        if (pondBar.isEssentialType(normType))
+            return "ess_" + customCatalog.nativeWidgetName(normType)
+        if (rawId && rawId.indexOf("ess_Pond") === 0)
+            return "ess_" + rawId.slice(8)
+        return rawId
+    }
+
     function _normalizeSidebarItems(rawList: var): var {
         const topList = []
         const botList = []
@@ -459,13 +899,18 @@ Bar {
                 continue
             if (it.type === "widget:PondSystem" || it.type === "widget:PondGpu")
                 continue
+            const normType = _migrateLegacyWidgetType(it.type)
+            const origId = String(it.id || (`cc_${Date.now()}_${i}`))
+            const normId = _migrateLegacyInstanceId(origId, normType)
+            if (normType !== it.type || normId !== origId)
+                _needsMigrationSave = true
             const slot = (it.slot === "bottom") ? "bottom" : "top"
             const entry = {
-                id: String(it.id || (`cc_${Date.now()}_${i}`)),
-                type: it.type,
+                id: normId,
+                type: normType,
                 slot: slot,
                 index: 0,
-                config: customCatalog.cloneConfig(it.type, it.config)
+                config: customCatalog.cloneConfig(normType, it.config)
             }
             if (slot === "bottom")
                 botList.push(entry)
@@ -487,7 +932,7 @@ Bar {
                 if (parsed && typeof parsed === "object") {
                     alreadySeeded = parsed.essentialsSeeded === true
                     if (Array.isArray(parsed.items)) {
-                        existingItems = parsed.items.filter(it => it && typeof it === "object" && typeof it.id === "string" && typeof it.type === "string" && it.type !== "widget:PondSystem" && it.type !== "widget:PondGpu")
+                        existingItems = parsed.items.filter(it => it && typeof it === "object" && typeof it.id === "string" && typeof it.type === "string" && it.type !== "widget:PondSystem" && it.type !== "widget:PondGpu" && it.type !== "widget:Downloads" && it.type !== "widget:PondDownloads" && it.type !== "discMedia" && it.type !== "pomodoroHourglass")
                     }
                 }
             } catch (e) {}
@@ -499,8 +944,8 @@ Bar {
         // One-time seamless migration: preserve legacy custom items interleaved around the 5 default Essentials
         const topCustom = existingItems.filter(it => (it.slot || "top") === "top")
         const botCustom = existingItems.filter(it => it.slot === "bottom")
-        const topDefaults = ["PondClock", "PondMinimap", "PondMedia", "PondNotifications"]
-        const botDefaults = ["PondControls"]
+        const topDefaults = ["Clock", "Minimap", "Media", "Notifications"]
+        const botDefaults = ["Controls"]
 
         const topOut = []
         for (let idx = 0; idx <= topDefaults.length; idx++) {
@@ -512,8 +957,8 @@ Bar {
             }
             if (idx < topDefaults.length) {
                 const wName = topDefaults[idx]
-                const overrides = wName === "PondClock" ? { hour24: clockHour24 }
-                    : (wName === "PondMinimap" ? { pinnedAppsEnabled: pinnedAppsEnabled } : ({}))
+                const overrides = wName === "Clock" ? { hour24: clockHour24 }
+                    : (wName === "Minimap" ? { pinnedAppsEnabled: pinnedAppsEnabled } : ({}))
                 topOut.push({
                     id: "ess_" + wName,
                     type: "widget:" + wName,
@@ -581,9 +1026,9 @@ Bar {
         }
         customComponents = _normalizeSidebarItems(topList.concat(botList))
         essentialConfigMap = _buildEssentialMap(customComponents)
-        if (type === "widget:PondClock" && ("hour24" in resolvedCfg))
+        if (type === "widget:Clock" && ("hour24" in resolvedCfg))
             setClockHour24(!!resolvedCfg.hour24)
-        else if (type === "widget:PondMinimap" && ("pinnedAppsEnabled" in resolvedCfg))
+        else if (type === "widget:Minimap" && ("pinnedAppsEnabled" in resolvedCfg))
             setPinnedAppsEnabled(!!resolvedCfg.pinnedAppsEnabled)
         saveCustomComponents()
         scheduleCustomLayout()
@@ -616,10 +1061,10 @@ Bar {
         if (changed) {
             customComponents = next
             essentialConfigMap = _buildEssentialMap(next)
-            if (updatedType === "widget:PondClock" && ("hour24" in mergedCfg)) {
+            if (updatedType === "widget:Clock" && ("hour24" in mergedCfg)) {
                 if (clockHour24 !== !!mergedCfg.hour24)
                     setClockHour24(!!mergedCfg.hour24)
-            } else if (updatedType === "widget:PondMinimap" && ("pinnedAppsEnabled" in mergedCfg)) {
+            } else if (updatedType === "widget:Minimap" && ("pinnedAppsEnabled" in mergedCfg)) {
                 if (pinnedAppsEnabled !== !!mergedCfg.pinnedAppsEnabled)
                     setPinnedAppsEnabled(!!mergedCfg.pinnedAppsEnabled)
             }
@@ -651,7 +1096,7 @@ Bar {
     property var _refreshedEssentialLoaders: []
 
     function _wireEssentialWidgets() {
-        const defs = ["PondClock", "PondMinimap", "PondMedia", "PondNotifications", "PondControls"]
+        const defs = ["Clock", "Minimap", "Media", "Notifications", "Controls"]
         // Prune dead references
         const kept = []
         for (let i = 0; i < _wiredEssentialWidgets.length; i++) {
@@ -666,7 +1111,7 @@ Bar {
             if (!info || !info.loader || !info.widget)
                 continue
             // Bust stale Qt cache if hot-reloading pond.qml over an older widget build
-            const needsRefresh = !("isEnabledOnBar" in info.widget) || (wName === "PondClock" && !("customPopupReady" in info.widget))
+            const needsRefresh = !("isEnabledOnBar" in info.widget) || (wName === "Clock" && !("customPopupReady" in info.widget))
             if (needsRefresh && _refreshedEssentialLoaders.indexOf(wName) < 0 && info.loader.modelData && info.loader.modelData.url) {
                 _refreshedEssentialLoaders = _refreshedEssentialLoaders.concat([wName])
                 const rawUrl = String(info.loader.modelData.url).split("?")[0]
@@ -688,7 +1133,9 @@ Bar {
             const loaderRef = info.loader
             info.widget.y = Qt.binding(() => {
                 const posMap = pondBar.customRenderedPositions
-                const targetBarY = (posMap && (essId in posMap)) ? posMap[essId] : 0
+                if (!posMap || !(essId in posMap))
+                    return 0
+                const targetBarY = posMap[essId]
                 const originY = slotRef ? (slotRef.y + (slotRef.content ? slotRef.content.y : 0)) : 0
                 const loaderY = loaderRef ? loaderRef.y : 0
                 return targetBarY - originY - loaderY
@@ -986,7 +1433,7 @@ Bar {
         customShiftTick++
     }
 
-    onHeightChanged: scheduleCustomLayout()
+    onHeightChanged: recomputeCustomLayout()
     onCollapseProgressChanged: recomputeCustomLayout()
     onCustomComponentsChanged: {
         essentialConfigMap = _buildEssentialMap(customComponents)
@@ -996,15 +1443,15 @@ Bar {
     Connections {
         target: pondBar.leftSlot && pondBar.leftSlot.content ? pondBar.leftSlot.content : null
         ignoreUnknownSignals: true
-        function onHeightChanged() { pondBar.scheduleCustomLayout() }
-        function onChildrenChanged() { Qt.callLater(pondBar._wireEssentialWidgets); pondBar.scheduleCustomLayout() }
+        function onHeightChanged() { pondBar.recomputeCustomLayout() }
+        function onChildrenChanged() { pondBar._wireEssentialWidgets(); pondBar.recomputeCustomLayout() }
     }
 
     Connections {
         target: pondBar.rightSlot && pondBar.rightSlot.content ? pondBar.rightSlot.content : null
         ignoreUnknownSignals: true
-        function onHeightChanged() { pondBar.scheduleCustomLayout() }
-        function onChildrenChanged() { Qt.callLater(pondBar._wireEssentialWidgets); pondBar.scheduleCustomLayout() }
+        function onHeightChanged() { pondBar.recomputeCustomLayout() }
+        function onChildrenChanged() { pondBar._wireEssentialWidgets(); pondBar.recomputeCustomLayout() }
     }
 
     // Live Custom Sidebar Components & Drag Drop Placeholder Layer
@@ -1050,15 +1497,17 @@ Bar {
                 y: targetY
                 width: pondBar.cardWidth
                 height: targetHeight
-                // Never set visible: false on delegate (breaks child native widget implicitHeight/visible queries during drag/init)
-                opacity: (pondBar.customDragMovingId === modelData.id || targetHeight <= 0.5) ? 0 : 1
+                // Keep hidden until first layout pass positions this delegate so it never flashes at y=0
+                opacity: (pondBar.customDragMovingId === modelData.id
+                    || targetHeight <= 0.5
+                    || !(pondBar.customRenderedPositions && (modelData.id in pondBar.customRenderedPositions))) ? 0 : pondBar.idleFadeOpacity
                 enabled: pondBar.customDragMovingId !== modelData.id && targetHeight > 0.5
 
                 Loader {
                     id: ccViewLoader
                     width: parent.width
                     Component.onCompleted: {
-                        setSource(Qt.resolvedUrl("../widgets/PondCustomComponents/CustomComponentView.qml?rev=20261225_01"), {
+                        setSource(Qt.resolvedUrl("../widgets/CustomComponents/CustomComponentView.qml?rev=20261231_03"), {
                             bar: pondBar,
                             style: barPondStyle,
                             telemetry: barCustomTelemetry,
@@ -1075,7 +1524,7 @@ Bar {
                             item.editRequested.connect(id => pondBar.requestEditCustomComponent(id))
                             item.removeRequested.connect(id => pondBar.removeCustomComponent(id))
                         }
-                        pondBar.scheduleCustomLayout()
+                        pondBar.recomputeCustomLayout()
                     }
                 }
 
@@ -1094,13 +1543,13 @@ Bar {
 
     // Custom Widget Manager (all widgets except core PondOS widgets can be toggled ON/OFF)
     readonly property var protectedWidgets: [
-        "PondClock",
-        "PondMinimap",
-        "PondControls",
-        "PondNotifications",
-        "PondMedia",
-        "PondShared",
-        "PondCustomComponents"
+        "Clock",
+        "Minimap",
+        "Controls",
+        "Notifications",
+        "Media",
+        "Shared",
+        "CustomComponents"
     ]
     property var disabledWidgets: readDisabledWidgets()
     property var customWidgetsList: []
@@ -1328,10 +1777,10 @@ Bar {
         "sean pierce.jpg",
         "winter sunset_ales krivec.jpg"
     ]
-    readonly property var includedWallpapers: includedWallpaperNames.map(n => FileStore.resolve("widgets/PondShared/assets/wallpapers/" + n)).filter(p => !!p)
+    readonly property var includedWallpapers: includedWallpaperNames.map(n => FileStore.resolve("widgets/Shared/assets/wallpapers/" + n)).filter(p => !!p)
 
     function wallpaperScriptPath(): string {
-        return FileStore.resolve("widgets/PondShared/pond_wallpaper.ps1") || ""
+        return FileStore.resolve("widgets/Shared/wallpaper.ps1") || ""
     }
 
     function readWallpaperState() {
@@ -1545,39 +1994,6 @@ Bar {
         saveWallpaperState()
     }
 
-    function syncPowerBlurState() {
-        const d = powerMonitor.data
-        if (!powerMonitor.available || !d)
-            return
-        const onAc = !!(d.charging || d.pluggedIn)
-        if (!onAc && d.percent <= 20) {
-            sawLowBatteryBlurLoss = true
-            blurRecoverTimer.stop()
-            return
-        }
-        if (sawLowBatteryBlurLoss && (onAc || d.percent > 20)) {
-            sawLowBatteryBlurLoss = false
-            if (activePondTheme !== "unthemed")
-                blurRecoverTimer.restart()
-        }
-    }
-
-    BatteryMonitor {
-        id: powerMonitor
-        updateInterval: 3000
-        onDataChanged: pondBar.syncPowerBlurState()
-        onAvailableChanged: pondBar.syncPowerBlurState()
-    }
-
-    Timer {
-        id: blurRecoverTimer
-        interval: 1500
-        onTriggered: {
-            if (pondBar.activePondTheme !== "unthemed" && pondBar.context)
-                pondBar.context.reload()
-        }
-    }
-
     readonly property real widthProgress: Math.max(0, Math.min(1, collapseProgress / 0.56))
     readonly property real heightProgress: Math.max(0, Math.min(1, (collapseProgress - 0.56) / 0.44))
     readonly property real cardWidth: Math.round(156 + (48 - 156) * widthProgress)
@@ -1586,23 +2002,36 @@ Bar {
         const cfg = FileStore.resolve("config.yaml")
         if (!cfg)
             return
-        const safeCfg = cfg.replace(/'/g, "''")
-        const ps = `$p='${safeCfg}';$c=[IO.File]::ReadAllText($p);$u=[regex]::Replace($c,'(?m)^(\\s*thickness:\\s*)\\d+','\${1}${px}');[IO.File]::WriteAllText($p,$u,(New-Object Text.UTF8Encoding $false))`
-        if (thicknessProc.running)
-            thicknessProc.kill()
-        thicknessProc.command = ["powershell.exe", "-NoProfile", "-Command", ps]
-        thicknessProc.run()
+        const raw = FileStore.read(cfg)
+        if (!raw || raw.length === 0)
+            return
+        const updated = raw.replace(/^([ \t]*thickness:[ \t]*)\d+/m, "$1" + String(px))
+        if (updated !== raw)
+            FileStore.write(cfg, updated)
     }
 
     function toggleCollapse() {
         const nextCollapsed = !collapsed
+        const cfgCollapsed = readConfiguredCollapsed()
         if (nextCollapsed) {
+            expandStartTimer.stop()
             collapsed = true
-            commitThicknessTimer.restart()
+            if (!cfgCollapsed) {
+                commitThicknessTimer.restart()
+            } else {
+                pondData.write("pond-collapse-transition.json", "")
+            }
         } else {
             commitThicknessTimer.stop()
-            collapsed = false
-            writeBarThickness(172)
+            if (!cfgCollapsed) {
+                // Config masih >= 65 (misal dibatalkan saat animasi collapse): langsung balik mulus tanpa reload
+                pondData.write("pond-collapse-transition.json", "")
+                collapsed = false
+            } else {
+                // Simpan intent expand, lalu ubah thickness instan via FileStore agar animasi berjalan penuh di bar 172px
+                pondData.write("pond-collapse-transition.json", JSON.stringify({ kind: "expand", ts: Date.now() }))
+                writeBarThickness(172)
+            }
         }
     }
 
@@ -1638,7 +2067,11 @@ Bar {
     }
 
     Component.onCompleted: {
-        refreshWindowsAccent()
+        if (!_skipHeavyStartupTasks)
+            refreshWindowsAccent()
+        else if (activePondTheme === "wind" || activePondTheme === "wind-light")
+            deferAccentTimer.restart()
+
         essentialConfigMap = _buildEssentialMap(customComponents)
         _wireEssentialWidgets()
         recomputeCustomLayout()
@@ -1647,24 +2080,26 @@ Bar {
             saveCustomComponents()
         }
         Qt.callLater(() => {
-            animReady = true
             syncSlotWidgetLoaders()
             refreshCustomWidgets()
             _wireEssentialWidgets()
             recomputeCustomLayout()
+            animReady = true
+            if (pondBar._pendingExpandAnim) {
+                pondBar._pendingExpandAnim = false
+                expandStartTimer.restart()
+            }
         })
         readWallpaperState()
-        Qt.callLater(() => {
-            ensureWallpaperThumbs()
-            if (wallpaperDynamicEnabled)
-                applyDaylightWallpaper(false)
-            else
-                syncCurrentWallpaper()
-        })
-    }
-
-    Process {
-        id: thicknessProc
+        if (!_skipHeavyStartupTasks) {
+            Qt.callLater(() => {
+                ensureWallpaperThumbs()
+                if (wallpaperDynamicEnabled)
+                    applyDaylightWallpaper(false)
+                else
+                    syncCurrentWallpaper()
+            })
+        }
     }
 
     Process {
@@ -1746,8 +2181,25 @@ Bar {
 
     Timer {
         id: commitThicknessTimer
-        interval: 260
-        onTriggered: pondBar.writeBarThickness(pondBar.collapsed ? 64 : 172)
+        // Wait for the 165ms collapseProgress animation to finish before committing config.yaml thickness,
+        // preventing YASB's bar reload from cutting the height morph mid-flight.
+        interval: 175
+        onTriggered: {
+            pondBar.pondData.write("pond-collapse-transition.json", JSON.stringify({ kind: "collapse", ts: Date.now() }))
+            pondBar.writeBarThickness(64)
+        }
+    }
+
+    Timer {
+        id: expandStartTimer
+        interval: 16
+        onTriggered: pondBar.collapsed = false
+    }
+
+    Timer {
+        id: deferAccentTimer
+        interval: 600
+        onTriggered: pondBar.refreshWindowsAccent()
     }
 
     function openPopup(name: string) {
@@ -1846,20 +2298,20 @@ Bar {
         return _collectCardShapes(false)
     }
 
-    // Available vertical space for flexible widgets like PondMinimap between top widgets and bottomSlot.
+    // Available vertical space for flexible widgets like Minimap between top widgets and bottomSlot.
     readonly property real availableMinimapHeight: {
         const _t = customShiftTick
         const list = customComponents || []
         let used = 0
         for (let i = 0; i < list.length; i++) {
             const it = list[i]
-            if (!it || it.id === customDragMovingId || it.type === "widget:PondMinimap")
+            if (!it || it.id === customDragMovingId || it.type === "widget:Minimap")
                 continue
             const ch = _liveCustomHeight(it)
             if (ch > 0.5)
                 used += ch + spacing
         }
-        if (customDragActive && customDragSlot !== "" && customDragIndex >= 0 && customDragHeight > 0.5 && customDragType !== "widget:PondMinimap")
+        if (customDragActive && customDragSlot !== "" && customDragIndex >= 0 && customDragHeight > 0.5 && customDragType !== "widget:Minimap")
             used += customDragHeight + spacing
         return Math.max(96, height - used - spacing)
     }
@@ -1867,7 +2319,7 @@ Bar {
     Behavior on collapseProgress {
         enabled: pondBar.animReady
         NumberAnimation {
-            duration: 240
+            duration: 165
             easing.type: Easing.BezierSpline
             easing.bezierCurve: [0.19, 1, 0.22, 1, 1, 1]
         }
@@ -1885,6 +2337,112 @@ Bar {
     leftSlot.stretch: false
     centerSlot.stretch: true
     rightSlot.stretch: false
+
+    // --- Sidebar Idle Fade & Screen Idle Fade (matching shell/IdleFade.qml) ---
+    property bool sidebarIsIdle: false
+    property bool screenIsIdle: false
+
+    HoverHandler {
+        id: barIdleHover
+        onHoveredChanged: {
+            if (hovered) {
+                pondBar.sidebarIsIdle = false
+                sidebarIdleTimer.stop()
+            } else if (pondBar.sidebarIdleFadeEnabled) {
+                sidebarIdleTimer.restart()
+            }
+        }
+    }
+
+    onSidebarIdleFadeEnabledChanged: {
+        if (!sidebarIdleFadeEnabled) {
+            sidebarIsIdle = false
+            sidebarIdleTimer.stop()
+        } else if (!barIdleHover.hovered && activePopup === "") {
+            sidebarIdleTimer.restart()
+        }
+    }
+
+    onActivePopupChanged: {
+        if (activePopup !== "") {
+            sidebarIsIdle = false
+            sidebarIdleTimer.stop()
+        } else if (sidebarIdleFadeEnabled && !barIdleHover.hovered) {
+            sidebarIdleTimer.restart()
+        }
+    }
+
+    Timer {
+        id: sidebarIdleTimer
+        interval: 5000
+        repeat: false
+        onTriggered: {
+            if (pondBar.sidebarIdleFadeEnabled && !barIdleHover.hovered && pondBar.activePopup === "")
+                pondBar.sidebarIsIdle = true
+        }
+    }
+
+    readonly property real idleOpacityTarget: (sidebarIdleFadeEnabled && sidebarIsIdle && activePopup === "" && !sidebarEditMode) ? 0.42 : 1.0
+    property real idleFadeOpacity: idleOpacityTarget
+    Behavior on idleFadeOpacity { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
+    leftSlot.opacity: idleFadeOpacity
+    centerSlot.opacity: idleFadeOpacity
+    rightSlot.opacity: idleFadeOpacity
+
+    // Screen Idle Fade-to-Black Monitor (Win32 GetLastInputInfo, matching shell/IdleFade.qml)
+    Process {
+        id: screenIdlePollProc
+        format: "text"
+        interval: 2000
+        active: pondBar.screenIdleTimeoutSec > 0
+        command: [
+            "powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
+            "Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public struct LASTINPUTINFO{public uint cbSize;public uint dwTime;}public class IdleU{ [DllImport(\"user32.dll\")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO p); public static uint Ms(){ var l=new LASTINPUTINFO(); l.cbSize=(uint)Marshal.SizeOf(l); GetLastInputInfo(ref l); return (uint)Environment.TickCount - l.dwTime; }}'; [IdleU]::Ms()"
+        ]
+        onFinished: {
+            const ms = parseInt(String(screenIdlePollProc.output || "").trim(), 10)
+            if (isNaN(ms))
+                return
+            const idleNow = pondBar.screenIdleTimeoutSec > 0 && (ms >= pondBar.screenIdleTimeoutSec * 1000)
+            if (idleNow !== pondBar.screenIsIdle)
+                pondBar.screenIsIdle = idleNow
+        }
+    }
+
+    onScreenIdleTimeoutSecChanged: {
+        if (screenIdleTimeoutSec <= 0)
+            screenIsIdle = false
+    }
+
+    onScreenIsIdleChanged: {
+        if (screenIsIdle) {
+            const scr = pondBar.Screen
+            screenIdleFadeWindow.x = scr.virtualX
+            screenIdleFadeWindow.y = scr.virtualY
+            screenIdleFadeWindow.width = scr.width
+            screenIdleFadeWindow.height = scr.height
+            screenIdleFadeWindow.show()
+        } else {
+            screenIdleFadeWindow.hide()
+        }
+    }
+
+    Component.onDestruction: screenIdleFadeWindow.hide()
+
+    PopupWindow {
+        id: screenIdleFadeWindow
+
+        color: "transparent"
+        flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput
+
+        Rectangle {
+            anchors.fill: parent
+            color: pondBar.screenIsIdle ? "#FF000000" : "#00000000"
+            Behavior on color {
+                ColorAnimation { duration: pondBar.screenIsIdle ? 5000 : 180; easing.type: Easing.InOutQuad }
+            }
+        }
+    }
 
     component PondMenuItem: Item {
         id: menuItem
