@@ -975,15 +975,8 @@ PopupWindow {
         readonly property bool shown: win.cardsOpen && hasUpdates
         readonly property bool focused: win.menuFocusIndex === 11
         readonly property bool restartHovered: badgeStatus === "restart" && updateBarHover.hovered
-        readonly property bool whatsNewShown: badgeStatus === "available"
-            && (updateBarWrapperHover.hovered || focused || whatsNewHover.hovered)
         readonly property color badgeAccent: badgeStatus === "complete" ? "#cef058" : win.style.accent
         readonly property color badgeForeground: restartHovered ? "#3f1d68" : badgeAccent
-
-        function openWhatsNew() {
-            win.dismissOverlay("")
-            Qt.openUrlExternally("https://github.com/yuvynn/LittlePond/releases")
-        }
 
         function activateBadge() {
             if (badgeStatus === "updating")
@@ -1090,58 +1083,13 @@ PopupWindow {
             font.pixelSize: win.style.fontCaption
         }
 
-        // Hover wrapper spans the 4px gap between Update available and What's new?
-        Item {
-            anchors.bottom: parent.bottom
-            width: parent.width
-            height: updateBar.whatsNewShown ? 84 : parent.height
-
-            HoverHandler { id: updateBarWrapperHover }
-
-            Item {
-                anchors.bottom: parent.bottom
-                width: parent.width
-                height: updateBar.height
-
-                HoverHandler {
-                    id: updateBarHover
-                    cursorShape: updateBar.badgeStatus !== "updating" ? Qt.PointingHandCursor : Qt.ArrowCursor
-                }
-                TapHandler {
-                    enabled: updateBar.shown && updateBar.badgeStatus !== "updating"
-                    onTapped: updateBar.activateBadge()
-                }
-            }
-
-            Rectangle {
-                id: whatsNewBtn
-                visible: updateBar.whatsNewShown
-                anchors.top: parent.top
-                width: parent.width
-                height: 40
-                radius: win.style.radiusMd
-                color: whatsNewHover.hovered ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
-                border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.10)
-                antialiasing: true
-
-                Behavior on color { ColorAnimation { duration: win.style.controlDuration; easing.type: Easing.OutCubic } }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "What\u2019s new?"
-                    color: win.style.text
-                    font.family: win.style.bodyFontFamily
-                    font.weight: Font.Medium
-                    font.pixelSize: win.style.fontCaption
-                }
-
-                HoverHandler { id: whatsNewHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler {
-                    enabled: whatsNewBtn.visible
-                    onTapped: updateBar.openWhatsNew()
-                }
-            }
+        HoverHandler {
+            id: updateBarHover
+            cursorShape: updateBar.badgeStatus !== "updating" ? Qt.PointingHandCursor : Qt.ArrowCursor
+        }
+        TapHandler {
+            enabled: updateBar.shown && updateBar.badgeStatus !== "updating"
+            onTapped: updateBar.activateBadge()
         }
     }
 
@@ -6906,28 +6854,14 @@ PopupWindow {
                 style: win.style
                 title: "Updates"
 
-                Row {
-                    spacing: 8
-
-                    PondButton {
-                        style: win.style
-                        variant: "compact"
-                        text: "What\u2019s new?"
-                        onClicked: {
-                            win.dismissOverlay("")
-                            Qt.openUrlExternally("https://github.com/yuvynn/LittlePond/releases")
-                        }
-                    }
-
-                    PondButton {
-                        style: win.style
-                        variant: "compact"
-                        text: availableUpdates.checking ? "Checking..." : "Refresh"
-                        iconSource: Qt.resolvedUrl("../Shared/assets/weather/refresh.svg")
-                        iconSize: 13
-                        enabled: !availableUpdates.checking
-                        onClicked: availableUpdates.check("")
-                    }
+                PondButton {
+                    style: win.style
+                    variant: "compact"
+                    text: availableUpdates.checking ? "Checking..." : "Refresh"
+                    iconSource: Qt.resolvedUrl("../Shared/assets/weather/refresh.svg")
+                    iconSize: 13
+                    enabled: !availableUpdates.checking
+                    onClicked: availableUpdates.check("")
                 }
             }
 
